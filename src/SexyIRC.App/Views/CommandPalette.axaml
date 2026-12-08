@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SexyIRC.App.Views.CommandPalette"
+             Width="520" Margin="0,72,0,0"
+             HorizontalAlignment="Center" VerticalAlignment="Top"
+             IsVisible="False">
+    <!-- Ctrl+K: › saltar a… [Esc] / kind | label (detail) | shortcut / ↑↓ mover · Enter abrir · Ctrl+K cerrar -->
+    <Border Background="{DynamicResource MenuBgBrush}" BorderBrush="{DynamicResource MenuBorderBrush}"
+            BorderThickness="1" CornerRadius="4" BoxShadow="0 18 40 0 #8C000000">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" Padding="14,10"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,10,*,10,Auto">
+                    <TextBlock Grid.Column="0" Text="›" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+                    <TextBox x:Name="Query" Grid.Column="2" Classes="prompt"
+                             Watermark="saltar a… (#canal, nick, red, /comando)"/>
+                    <Border Grid.Column="4" Classes="kbd"><TextBlock Text="Esc"/></Border>
+                </Grid>
+            </Border>
+            <Border DockPanel.Dock="Bottom" Padding="14,8"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <TextBlock Text="↑↓ mover · Enter abrir · Ctrl+K cerrar" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+            </Border>
+            <ScrollViewer x:Name="Scroll" MaxHeight="300"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Rows"/>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</UserControl>

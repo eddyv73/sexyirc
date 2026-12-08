@@ -1,0 +1,25 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:SexyIRC.App.Views"
+        x:Class="SexyIRC.App.MainWindow"
+        Width="1280" Height="800"
+        MinWidth="900" MinHeight="560"
+        Icon="avares://sexyirc/Assets/sexyirc.png"
+        Title="SexyIRC"
+        Background="{DynamicResource BgBrush}">
+
+    <DockPanel>
+        <v:StatusBar x:Name="Status" DockPanel.Dock="Bottom"/>
+        <v:BufferTree x:Name="Tree" DockPanel.Dock="Left"/>
+        <v:NickList x:Name="Nicks" DockPanel.Dock="Right"/>
+        <Panel>
+            <DockPanel>
+                <v:PromptBar x:Name="Prompt" DockPanel.Dock="Bottom"/>
+                <v:BufferView x:Name="View"/>
+            </DockPanel>
+            <v:CommandPalette x:Name="Palette"/>
+            <v:ChannelListPanel x:Name="Channels"/>
+            <v:BanListPanel x:Name="Bans"/>
+        </Panel>
+    </DockPanel>
+</Window>

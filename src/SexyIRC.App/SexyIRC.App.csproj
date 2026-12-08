@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>SexyIRC.App</RootNamespace>
+    <AssemblyName>sexyirc</AssemblyName>
+    <Version>0.2.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/sexyirc.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <!-- Single-file, self-contained publish (only when a runtime identifier is given).
+       Bundles Avalonia's native libs (Skia/HarfBuzz) into one executable. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Diagnostics" Version="11.3.23" Condition="'$(Configuration)' == 'Debug'" />
+    <PackageReference Include="Tomlyn" Version="2.10.1" />
+    <PackageReference Include="Jint" Version="4.17.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- IBM Plex Mono (SIL OFL 1.1, see Assets/Fonts/OFL.txt). -->
+    <AvaloniaResource Include="Assets/Fonts/*.ttf" />
+    <!-- Window icon (the user's logo; Assets/sexyirc.ico is the Windows executable icon). -->
+    <AvaloniaResource Include="Assets/sexyirc.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The JavaScript prelude every script engine runs first (Model/Scripts/Script.cs). -->
+    <EmbeddedResource Include="Model/Scripts/prelude.js" LogicalName="SexyIRC.App.Model.Scripts.prelude.js" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../SexyIRC.Core/SexyIRC.Core.csproj" />
+  </ItemGroup>
+
+</Project>

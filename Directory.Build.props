@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Emit compiler diagnostics as SARIF so build errors are readable from tooling. -->
+    <ErrorLog>$(MSBuildProjectDirectory)/build-diagnostics.sarif,version=2.1</ErrorLog>
+  </PropertyGroup>
+</Project>

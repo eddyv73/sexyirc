@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SexyIRC.App.Views.NetworkListWindow"
+        Icon="avares://sexyirc/Assets/sexyirc.png"
+        Title="SexyIRC — lista de redes"
+        Width="640" Height="420" MinWidth="520" MinHeight="320"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource MenuBgBrush}">
+    <!-- › lista de redes [Esc] / networks + [agregar] [editar] [eliminar] [conectar] [desconectar] / checks / [cerrar] -->
+    <Border BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,10,*,Auto">
+                    <TextBlock Grid.Column="0" Text="›" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="lista de redes" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextStrongBrush}" FontWeight="Medium"/>
+                    <Border Grid.Column="3" Classes="kbd"><TextBlock Text="Esc"/></Border>
+                </Grid>
+            </Border>
+
+            <Border DockPanel.Dock="Bottom" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Spacing="6">
+                        <CheckBox x:Name="AutoConnectCheck" Classes="tcheck" Content="conectar al iniciar (red seleccionada)"/>
+                        <CheckBox x:Name="ShowOnStartCheck" Classes="tcheck" Content="mostrar esta lista al abrir SexyIRC"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" x:Name="CloseButton" Classes="tbtn" Content="[cerrar]" IsCancel="True"
+                            VerticalAlignment="Bottom"/>
+                </Grid>
+            </Border>
+
+            <Grid Margin="18,14,18,14" ColumnDefinitions="*,18,Auto">
+                <Border Grid.Column="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <Panel>
+                        <ListBox x:Name="List" Background="Transparent" SelectionMode="Single"/>
+                        <TextBlock x:Name="EmptyText" Text="no hay redes: usa [agregar]" IsVisible="False"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource MutedBrush}"/>
+                    </Panel>
+                </Border>
+                <StackPanel Grid.Column="2" Spacing="6">
+                    <Button x:Name="AddButton" Classes="tbtn" Content="[agregar]"/>
+                    <Button x:Name="EditButton" Classes="tbtn" Content="[editar]"/>
+                    <Button x:Name="RemoveButton" Classes="tbtn" Content="[eliminar]"/>
+                    <Border Height="12"/>
+                    <Button x:Name="ConnectButton" Classes="tbtn">
+                        <TextBlock Text="[conectar]" Foreground="{DynamicResource AccentBrush}"/>
+                    </Button>
+                    <Button x:Name="DisconnectButton" Classes="tbtn" Content="[desconectar]"/>
+                </StackPanel>
+            </Grid>
+        </DockPanel>
+    </Border>
+</Window>

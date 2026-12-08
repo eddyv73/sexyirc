@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:SexyIRC.App.Views"
+             x:Class="SexyIRC.App.Views.BufferTree"
+             Width="260">
+    <Panel>
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+        <DockPanel>
+            <!-- sexyirc ~/nick                Ctrl+K -->
+            <Border DockPanel.Dock="Top" Height="40" Padding="14,0"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <DockPanel>
+                    <Button x:Name="PaletteButton" DockPanel.Dock="Right" Classes="tbtn" Content="Ctrl+K"
+                            ToolTip.Tip="Abrir paleta de comandos"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="sexyirc" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                        <TextBlock x:Name="HomeText" Foreground="{DynamicResource MutedBrush}"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Shortcut cheat sheet -->
+            <Border DockPanel.Dock="Bottom" Padding="14,10"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Grid RowDefinitions="Auto,6,Auto" ColumnDefinitions="*,Auto">
+                    <Grid.Styles>
+                        <Style Selector="TextBlock">
+                            <Setter Property="FontSize" Value="11"/>
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+                        </Style>
+                    </Grid.Styles>
+                    <TextBlock x:Name="CheatGo" Grid.Row="0" Grid.Column="0"/>
+                    <TextBlock x:Name="CheatNext" Grid.Row="0" Grid.Column="1"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Ctrl+K saltar"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="/ comandos"/>
+                </Grid>
+            </Border>
+
+            <!-- 4 px free on the right for the grip, so it never covers the scrollbar; Rows gives them back -->
+            <ScrollViewer Margin="0,0,4,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Rows" Margin="4,10,0,10" Spacing="1"/>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+    <v:ResizeGrip x:Name="Grip" HorizontalAlignment="Right" VerticalAlignment="Stretch"/>
+    </Panel>
+</UserControl>

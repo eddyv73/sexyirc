@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="SexyIRC.App.Views.SearchBar"
+             IsVisible="False">
+    <!-- / buscar ______________ 2/5 [↑] [↓] Esc -->
+    <Border Height="36" Padding="18,0" Background="{DynamicResource MenuBgBrush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="Auto,10,*,10,Auto,10,Auto,6,Auto,10,Auto" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0" Text="/buscar" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+            <TextBox x:Name="Field" Grid.Column="2" Classes="prompt" Watermark="texto a buscar en este buffer"/>
+            <TextBlock x:Name="CountText" Grid.Column="4" FontSize="12" VerticalAlignment="Center"
+                       Foreground="{DynamicResource MutedBrush}"/>
+            <Button x:Name="PrevButton" Grid.Column="6" Classes="tbtn" Height="22" MinHeight="22" Content="↑"
+                    ToolTip.Tip="Coincidencia anterior"/>
+            <Button x:Name="NextButton" Grid.Column="8" Classes="tbtn" Height="22" MinHeight="22" Content="↓"
+                    ToolTip.Tip="Coincidencia siguiente"/>
+            <Border Grid.Column="10" Classes="kbd"><TextBlock Text="Esc"/></Border>
+        </Grid>
+    </Border>
+</UserControl>

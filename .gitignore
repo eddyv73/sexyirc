@@ -1,0 +1,23 @@
+# .NET build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+
+# Compiler diagnostics (generated via Directory.Build.props)
+*.sarif
+
+# Rider / VS / VS Code
+.idea/
+.vs/
+.vscode/
+
+# macOS
+.DS_Store
+
+# Published binaries (regenerated with dotnet publish)
+binario/
+
+# Internal design notes (kept in the private repo)
+docs/superpowers/

@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SexyIRC.Core/SexyIRC.Core.csproj" />
+    <Project Path="src/SexyIRC.App/SexyIRC.App.csproj" />
+    <Project Path="src/SexyIRC.Bouncer/SexyIRC.Bouncer.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/SexyIRC.ArtMaker/SexyIRC.ArtMaker.csproj" />
+    <Project Path="tools/SexyIRC.GifMaker/SexyIRC.GifMaker.csproj" />
+    <Project Path="tools/SexyIRC.SmokeTest/SexyIRC.SmokeTest.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SexyIRC.Tests/SexyIRC.Tests.csproj" />
+  </Folder>
+</Solution>

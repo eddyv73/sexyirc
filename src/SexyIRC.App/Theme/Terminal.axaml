@@ -1,0 +1,303 @@
+<!-- "Terminal moderna": colours, font and control styles of the main window. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Styles.Resources>
+        <ResourceDictionary>
+            <FontFamily x:Key="MonoFont">avares://sexyirc/Assets/Fonts#IBM Plex Mono</FontFamily>
+
+            <SolidColorBrush x:Key="BgBrush" Color="#0A0C0B"/>
+            <SolidColorBrush x:Key="BorderBrush" Color="#1E2320"/>
+            <SolidColorBrush x:Key="TextBrush" Color="#D4DAD3"/>
+            <SolidColorBrush x:Key="TextStrongBrush" Color="#E8EDE7"/>
+            <SolidColorBrush x:Key="TextSoftBrush" Color="#C7CEC6"/>
+            <SolidColorBrush x:Key="MutedBrush" Color="#8B948C"/>
+            <SolidColorBrush x:Key="DecorBrush" Color="#59615B"/>
+            <SolidColorBrush x:Key="StatusBgBrush" Color="#131715"/>
+            <SolidColorBrush x:Key="ActiveRowBrush" Color="#18201A"/>
+            <SolidColorBrush x:Key="HistoryBrush" Color="#C9A86A"/>
+            <!-- Replaced at run time by MainWindow.ApplyAccent (Application.Resources wins over this one). -->
+            <SolidColorBrush x:Key="AccentBrush" Color="#7EE08A"/>
+
+            <!-- Secondary tones of the mockup. -->
+            <SolidColorBrush x:Key="RowTextBrush" Color="#AEB6AE"/>
+            <SolidColorBrush x:Key="TopicBrush" Color="#9AA39B"/>
+            <SolidColorBrush x:Key="GridDecorBrush" Color="#2E3530"/>
+            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#2A302C"/>
+            <SolidColorBrush x:Key="ButtonBorderHoverBrush" Color="#4A524C"/>
+            <SolidColorBrush x:Key="HoverRowBrush" Color="#151917"/>
+            <SolidColorBrush x:Key="HoverLineBrush" Color="#111412"/>
+            <SolidColorBrush x:Key="StatusDividerBrush" Color="#262C28"/>
+            <SolidColorBrush x:Key="HistoryRuleBrush" Color="#3A3326"/>
+            <SolidColorBrush x:Key="OpBrush" Color="#FFB547"/>
+            <SolidColorBrush x:Key="OnAccentBrush" Color="#0A0C0B"/>
+            <SolidColorBrush x:Key="MenuBgBrush" Color="#0F1211"/>
+            <SolidColorBrush x:Key="MenuBorderBrush" Color="#343B36"/>
+            <SolidColorBrush x:Key="PaletteSelectedTextBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="SearchMatchBrush" Color="#3A3326"/>
+            <SolidColorBrush x:Key="SelectionBrush" Color="#3346524A"/>
+        </ResourceDictionary>
+    </Styles.Resources>
+
+    <Style Selector="Window">
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+
+    <!-- Small bordered buttons ("Ctrl+K", "/buscar Ctrl+F", "nicks ⌥M"). -->
+    <Style Selector="Button.tbtn">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="Foreground" Value="{DynamicResource RowTextBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Height" Value="26"/>
+        <Setter Property="MinHeight" Value="26"/>
+        <Setter Property="Padding" Value="8,0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.tbtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderHoverBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+    </Style>
+    <Style Selector="Button.tbtn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource HoverRowBrush}"/>
+    </Style>
+    <Style Selector="Button.tbtn.on /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderHoverBrush}"/>
+    </Style>
+
+    <!-- Key cap inside buttons and prompt ("Ctrl+F", "Enter"). -->
+    <Style Selector="Border.kbd">
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="Padding" Value="4,0"/>
+        <Setter Property="Height" Value="18"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.kbd > TextBlock">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- Rows of the network tree and the nick list. -->
+    <Style Selector="Border.tnode">
+        <Setter Property="Height" Value="24"/>
+        <Setter Property="Padding" Value="10,0"/>
+        <Setter Property="CornerRadius" Value="2"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Border.tnode:pointerover">
+        <Setter Property="Background" Value="{DynamicResource HoverRowBrush}"/>
+    </Style>
+    <Style Selector="Border.tnode.active, Border.tnode.active:pointerover">
+        <Setter Property="Background" Value="{DynamicResource ActiveRowBrush}"/>
+    </Style>
+
+    <!-- Buffer lines: the ListBox only scrolls and virtualises; rows draw themselves. -->
+    <Style Selector="ListBox.lines">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0,14,0,10"/>
+    </Style>
+    <Style Selector="ListBox.lines ListBoxItem">
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Cursor" Value="Arrow"/>
+    </Style>
+    <Style Selector="ListBox.lines ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource HoverLineBrush}"/>
+    </Style>
+    <Style Selector="ListBox.lines ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.lines ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.lines ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter, ListBox.lines ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource HoverLineBrush}"/>
+    </Style>
+
+    <!-- The prompt: a bare text field. -->
+    <Style Selector="TextBox.prompt">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="MinHeight" Value="20"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource ActiveRowBrush}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBox.prompt:pointerover /template/ Border#PART_BorderElement, TextBox.prompt:focus /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="TextBox.prompt /template/ TextBlock#PART_Watermark, TextBox.prompt /template/ TextBlock#PART_FloatingWatermark">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    </Style>
+
+    <!-- Context menus. -->
+    <Style Selector="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource MenuBgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource MenuBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style Selector="ContextMenu MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource TextSoftBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+    </Style>
+
+    <!-- Dialog fields (network dialog, fingerprint): a bordered text box on the window background. -->
+    <Style Selector="TextBox.tfield">
+        <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="Padding" Value="8,0"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource ActiveRowBrush}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBox.tfield:pointerover /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderHoverBrush}"/>
+    </Style>
+    <Style Selector="TextBox.tfield:focus /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="TextBox.tfield /template/ TextBlock#PART_Watermark, TextBox.tfield /template/ TextBlock#PART_FloatingWatermark">
+        <Setter Property="Foreground" Value="{DynamicResource DecorBrush}"/>
+    </Style>
+    <Style Selector="TextBox.tfield:disabled /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+    </Style>
+
+    <!-- Dialog drop-down (known networks): same box as the text fields, dark popup. -->
+    <Style Selector="ComboBox.tfield">
+        <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="3"/>
+        <Setter Property="Padding" Value="8,0"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource DecorBrush}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="ComboBox.tfield:pointerover /template/ Border#Background">
+        <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderHoverBrush}"/>
+    </Style>
+    <Style Selector="ComboBox.tfield:focus-visible /template/ Border#Background">
+        <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="ComboBox.tfield /template/ Border#PopupBorder">
+        <Setter Property="Background" Value="{DynamicResource MenuBgBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource MenuBorderBrush}"/>
+    </Style>
+    <Style Selector="ComboBox.tfield ComboBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource TextSoftBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+    </Style>
+
+    <!-- Labels of dialog fields and section titles ("identidad"). -->
+    <Style Selector="TextBlock.flabel">
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBlock.section">
+        <Setter Property="Foreground" Value="{DynamicResource DecorBrush}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Margin" Value="0,4,0,0"/>
+    </Style>
+
+    <!-- Terminal check box: "[x] tls" / "[ ] tls". -->
+    <Style Selector="CheckBox.tcheck">
+        <Setter Property="Foreground" Value="{DynamicResource TextSoftBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="8" Background="Transparent">
+                    <TextBlock x:Name="Mark" Text="[ ]" VerticalAlignment="Center" Foreground="{DynamicResource DecorBrush}"/>
+                    <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                      VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+                </StackPanel>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox.tcheck:checked /template/ TextBlock#Mark">
+        <Setter Property="Text" Value="[x]"/>
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="CheckBox.tcheck:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+    </Style>
+
+    <!-- Dialog tabs: "[directa] [bouncer local] [bouncer remoto]"; the chosen one in the accent colour. -->
+    <Style Selector="Button.ttab">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0,0,0,2"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="CornerRadius" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Padding" Value="2,0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.ttab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+    </Style>
+    <Style Selector="Button.ttab:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="Button.ttab.on">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="Button.ttab.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+
+    <!-- Thin scroll bars. -->
+    <Style Selector="ScrollBar:vertical">
+        <Setter Property="Width" Value="8"/>
+    </Style>
+</Styles>

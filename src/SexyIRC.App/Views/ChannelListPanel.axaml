@@ -1,0 +1,76 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:m="using:SexyIRC.App.Model"
+             x:Class="SexyIRC.App.Views.ChannelListPanel"
+             Width="720" Margin="0,72,0,0"
+             HorizontalAlignment="Center" VerticalAlignment="Top"
+             IsVisible="False">
+    <UserControl.Styles>
+        <Style Selector="ListBox.channels">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+        <Style Selector="ListBox.channels ListBoxItem">
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="ListBox.channels ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverLineBrush}"/>
+        </Style>
+        <Style Selector="ListBox.channels ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.channels ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.channels ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter, ListBox.channels ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ActiveRowBrush}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <!-- /list: › canales en homelab · 5001 canales [Esc] / filtrar… [usuarios] [nombre] / #canal | usuarios | tema / ↑↓ mover · Enter entrar · Esc cerrar -->
+    <Border Background="{DynamicResource MenuBgBrush}" BorderBrush="{DynamicResource MenuBorderBrush}"
+            BorderThickness="1" CornerRadius="4" BoxShadow="0 18 40 0 #8C000000">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" Padding="14,10"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,10,*,10,Auto">
+                    <TextBlock Grid.Column="0" Text="›" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+                    <TextBlock x:Name="HeaderText" Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextSoftBrush}"/>
+                    <Border Grid.Column="4" Classes="kbd"><TextBlock Text="Esc"/></Border>
+                </Grid>
+            </Border>
+            <Border DockPanel.Dock="Top" Padding="14,8"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="*,12,Auto,8,Auto">
+                    <TextBox x:Name="FilterBox" Grid.Column="0" Classes="prompt" Watermark="filtrar…"/>
+                    <Button x:Name="UsersTab" Grid.Column="2" Classes="ttab on" Content="[usuarios]"/>
+                    <Button x:Name="NameTab" Grid.Column="4" Classes="ttab" Content="[nombre]"/>
+                </Grid>
+            </Border>
+            <Border DockPanel.Dock="Bottom" Padding="14,8"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <TextBlock Text="↑↓ mover · Enter entrar · Esc cerrar" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+            </Border>
+            <ListBox x:Name="Rows" Classes="channels" MaxHeight="420" SelectionMode="Single"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.DataTemplates>
+                    <DataTemplate DataType="m:ChannelListEntry">
+                        <Grid ColumnDefinitions="220,8,56,8,*" VerticalAlignment="Center">
+                            <TextBlock Grid.Column="0" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource AccentBrush}"/>
+                            <TextBlock Grid.Column="2" Text="{Binding Users}" HorizontalAlignment="Right"
+                                       Foreground="{DynamicResource MutedBrush}"/>
+                            <TextBlock Grid.Column="4" Text="{Binding Topic}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                       MaxLines="1" Foreground="{DynamicResource TopicBrush}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.DataTemplates>
+            </ListBox>
+        </DockPanel>
+    </Border>
+</UserControl>
