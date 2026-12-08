@@ -1,0 +1,21 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SexyIRC.App.Views.ConfirmDialog"
+        Icon="avares://sexyirc/Assets/sexyirc.png"
+        Title="SexyIRC"
+        Width="460" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource MenuBgBrush}">
+    <Border BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1" Padding="18,16">
+        <StackPanel Spacing="16">
+            <TextBlock x:Name="MessageText" TextWrapping="Wrap" Foreground="{DynamicResource TextStrongBrush}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                <Button x:Name="CancelButton" Classes="tbtn" Content="[cancelar]" IsCancel="True"/>
+                <Button x:Name="ConfirmButton" Classes="tbtn" IsDefault="True">
+                    <TextBlock x:Name="ConfirmText" Foreground="{DynamicResource OpBrush}"/>
+                </Button>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

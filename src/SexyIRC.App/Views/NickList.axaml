@@ -1,0 +1,81 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:SexyIRC.App.Presentation"
+             xmlns:v="using:SexyIRC.App.Views"
+             x:Class="SexyIRC.App.Views.NickList"
+             Width="176">
+    <UserControl.Styles>
+        <Style Selector="ListBox.nicks">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="6,10"/>
+        </Style>
+        <Style Selector="ListBox.nicks ListBoxItem">
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="Margin" Value="0,0,0,1"/>
+            <Setter Property="CornerRadius" Value="2"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="ListBox.nicks ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.nicks ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.nicks ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.nicks ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverRowBrush}"/>
+        </Style>
+
+        <Style Selector="TextBlock.prefix">
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.prefix.op">
+            <Setter Property="Foreground" Value="{DynamicResource OpBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.prefix.voice">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.name">
+            <Setter Property="Foreground" Value="{DynamicResource TextSoftBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.name.op">
+            <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.name.away">
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.name.self">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <Panel>
+    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" Height="40" Padding="14,0"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <TextBlock x:Name="CountText" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedBrush}"/>
+            </Border>
+            <ListBox x:Name="NicksList" Classes="nicks" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="p:NickRow">
+                        <Grid ColumnDefinitions="12,*,Auto" VerticalAlignment="Center">
+                            <TextBlock Grid.Column="0" Text="{Binding Prefix}" Classes="prefix"
+                                       Classes.op="{Binding IsOp}" Classes.voice="{Binding IsVoice}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Nick}" Classes="name" TextTrimming="CharacterEllipsis"
+                                       Classes.op="{Binding IsOp}" Classes.self="{Binding IsSelf}" Classes.away="{Binding IsAway}"/>
+                            <TextBlock Grid.Column="2" Text="{Binding Note}" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedBrush}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+    </Border>
+    <v:ResizeGrip x:Name="Grip" HorizontalAlignment="Left" VerticalAlignment="Stretch"/>
+    </Panel>
+</UserControl>

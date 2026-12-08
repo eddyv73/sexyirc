@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SexyIRC.App.FingerprintDialog"
+        Icon="avares://sexyirc/Assets/sexyirc.png"
+        Title="SexyIRC — huella del bouncer"
+        Width="520" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource MenuBgBrush}">
+    <Border BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1" Padding="18,16">
+        <StackPanel Spacing="12">
+            <TextBlock x:Name="MessageText" TextWrapping="Wrap" Foreground="{DynamicResource TextStrongBrush}"/>
+            <Border Background="{DynamicResource BgBrush}" BorderBrush="{DynamicResource ButtonBorderBrush}"
+                    BorderThickness="1" CornerRadius="3" Padding="10,8">
+                <SelectableTextBlock x:Name="FingerprintText" TextWrapping="Wrap" FontSize="12"
+                                     Foreground="{DynamicResource AccentBrush}"/>
+            </Border>
+            <TextBlock Text="¿Coincide con la que muestra el bouncer?" Foreground="{DynamicResource MutedBrush}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                <Button x:Name="CancelButton" Classes="tbtn" Content="[cancelar]" Click="OnCancelClick" IsCancel="True"/>
+                <Button x:Name="AcceptButton" Classes="tbtn" Click="OnAcceptClick">
+                    <TextBlock Text="[aceptar]" Foreground="{DynamicResource AccentBrush}"/>
+                </Button>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

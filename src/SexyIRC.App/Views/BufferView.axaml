@@ -1,0 +1,120 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:p="using:SexyIRC.App.Presentation"
+             xmlns:v="using:SexyIRC.App.Views"
+             x:Class="SexyIRC.App.Views.BufferView">
+    <UserControl.Styles>
+        <!-- "[marcar leído]" / "[mostrar]" -->
+        <Style Selector="Button.link">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource HistoryBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
+        </Style>
+        <Style Selector="Button.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+    </UserControl.Styles>
+
+    <DockPanel>
+        <!-- #lobby │ topic …  +nt  /buscar Ctrl+F  nicks ⌘⇧M/Alt+M -->
+        <Border DockPanel.Dock="Top" Height="40" Padding="18,0"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,14,Auto,14,*,14,Auto,14,Auto,14,Auto" VerticalAlignment="Center">
+                <TextBlock x:Name="TitleText" Grid.Column="0" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextStrongBrush}"/>
+                <TextBlock Grid.Column="2" Text="│" VerticalAlignment="Center" Foreground="{DynamicResource DecorBrush}"/>
+                <TextBlock x:Name="TopicText" Grid.Column="4" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TopicBrush}"/>
+                <TextBlock x:Name="ModesText" Grid.Column="6" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource MutedBrush}"/>
+                <Button x:Name="SearchButton" Grid.Column="8" Classes="tbtn" ToolTip.Tip="Buscar en el buffer">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="/buscar" VerticalAlignment="Center"/>
+                        <Border Classes="kbd"><TextBlock Text="Ctrl+F"/></Border>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="NicksButton" Grid.Column="10" Classes="tbtn" ToolTip.Tip="Mostrar u ocultar la lista de nicks">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="nicks" VerticalAlignment="Center"/>
+                        <Border Classes="kbd"><TextBlock x:Name="NicksKey"/></Border>
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <v:SearchBar x:Name="Search" DockPanel.Dock="Top"/>
+
+        <ListBox x:Name="LinesList" Classes="lines" SelectionMode="Single"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel/>
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.DataTemplates>
+                <DataTemplate DataType="p:LineRow">
+                    <v:BufferLineView/>
+                </DataTemplate>
+
+                <!-- ── mientras no estabas  3 líneas del bouncer desde 00:41 ──────── [marcar leído] -->
+                <DataTemplate DataType="p:HistoryHeaderRow">
+                    <Grid ColumnDefinitions="Auto,10,Auto,10,Auto,10,*,10,Auto" Margin="18,4,18,8">
+                        <Grid.Styles>
+                            <Style Selector="TextBlock">
+                                <Setter Property="FontSize" Value="12"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="Foreground" Value="{DynamicResource HistoryBrush}"/>
+                            </Style>
+                        </Grid.Styles>
+                        <TextBlock Grid.Column="0" Text="──"/>
+                        <TextBlock Grid.Column="2" Text="mientras no estabas"/>
+                        <TextBlock Grid.Column="4" Text="{Binding Info.Detail}" Foreground="{DynamicResource MutedBrush}"/>
+                        <Border Grid.Column="6" Height="1" VerticalAlignment="Center" Background="{DynamicResource HistoryRuleBrush}"/>
+                        <Button Grid.Column="8" Classes="link" Tag="mark-read">
+                            <TextBlock Text="[marcar leído]"/>
+                        </Button>
+                    </Grid>
+                </DataTemplate>
+
+                <!-- ── 3 líneas del bouncer · [mostrar] -->
+                <DataTemplate DataType="p:HistoryCollapsedRow">
+                    <StackPanel Orientation="Horizontal" Margin="18,4,18,8">
+                        <TextBlock Text="{Binding Info.Collapsed}" FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource HistoryBrush}"/>
+                        <Button Classes="link" Tag="show-history">
+                            <TextBlock Text="[mostrar]"/>
+                        </Button>
+                    </StackPanel>
+                </DataTemplate>
+
+                <!-- ── en vivo ─────────── -->
+                <DataTemplate DataType="p:LiveRow">
+                    <Grid ColumnDefinitions="Auto,10,Auto,10,*" Margin="18,12,18,8">
+                        <TextBlock Grid.Column="0" Text="──" FontSize="12" Foreground="{DynamicResource AccentBrush}"/>
+                        <TextBlock Grid.Column="2" Text="en vivo" FontSize="12" Foreground="{DynamicResource AccentBrush}"/>
+                        <Border Grid.Column="4" Height="1" VerticalAlignment="Center" Opacity="0.45"
+                                Background="{DynamicResource AccentBrush}"/>
+                    </Grid>
+                </DataTemplate>
+
+                <!-- ── historial local ─────────── -->
+                <DataTemplate DataType="p:LocalLogRow">
+                    <Grid ColumnDefinitions="Auto,10,Auto,10,*" Margin="18,12,18,8">
+                        <TextBlock Grid.Column="0" Text="──" FontSize="12" Foreground="{DynamicResource HistoryBrush}"/>
+                        <TextBlock Grid.Column="2" Text="historial local" FontSize="12" Foreground="{DynamicResource HistoryBrush}"/>
+                        <Border Grid.Column="4" Height="1" VerticalAlignment="Center" Opacity="0.45"
+                                Background="{DynamicResource HistoryBrush}"/>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.DataTemplates>
+        </ListBox>
+    </DockPanel>
+</UserControl>

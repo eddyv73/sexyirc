@@ -1,0 +1,576 @@
+using System.Collections.Specialized;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using Avalonia.Threading;
+using SexyIRC.App.Model;
+using SexyIRC.App.Model.Scripts;
+using SexyIRC.App.Presentation;
+using SexyIRC.Core.Irc;
+using Buffer = SexyIRC.App.Model.Buffer;
+
+namespace SexyIRC.App;
+
+/// <summary>
+/// The main window ("Terminal moderna"): network tree, active buffer with its prompt, nick list and status bar, all
+/// driven by <see cref="SessionManager"/>. Keyboard shortcuts (<see cref="Shortcuts"/>), the Ctrl+K palette and the
+/// accent colour live here.
+/// </summary>
+public partial class MainWindow : Window
+{
+    private static readonly TimeSpan QuitOnCloseTimeout = TimeSpan.FromSeconds(3);
+
+    private readonly NetworkConfig _config;
+    private readonly Action<NetworkConfig> _save;
+    private readonly bool _autoConnect;
+    private readonly string? _halloyConfigPath;
+    private readonly ILinkLauncher _launcher;
+    private bool _showNicks = true;
+    // Set when a key press ran a shortcut: any text the same key press would type is dropped.
+    private bool _swallowText;
+
+    /// <summary>The app's window: the saved config, real IRC connections, auto-connected networks.</summary>
+    public MainWindow() : this(NetworkConfig.Load()) { }
+
+    private MainWindow(NetworkConfig config)
+        : this(Build(config), config, autoConnect: true,
+            halloyConfigPath: HalloyImporter.DefaultConfigPath, launcher: new SystemLinkLauncher()) { }
+
+    // The real sessions, with the user's scripts already loaded: the public ctor connects when the window opens, and
+    // the first connection's events must reach them (a chained ctor cannot run anything before that ctor's body).
+    private static SessionManager Build(NetworkConfig config) =>
+        LoadScripts(new SessionManager(config, options => new IrcClient(options), RunOnUiThread, log: new ChatLog(ChatLog.DefaultRoot),
+            sound: new SystemAlertSound()), ScriptHost.DefaultFolder);
+
+    /// <summary>Gives <paramref name="sessions"/> a script host on <paramref name="folder"/> and loads its scripts.</summary>
+    internal static SessionManager LoadScripts(SessionManager sessions, string folder)
+    {
+        sessions.Scripts = new ScriptHost(sessions, folder);
+        try { sessions.Scripts.LoadAll(); }
+        catch (Exception ex) { CrashLog.Write("Cargar scripts", ex); }
+        return sessions;
+    }
+
+    /// <param name="sessions">The sessions to show (built on <paramref name="config"/>).</param>
+    /// <param name="config">Config of <paramref name="sessions"/>; accent and edits made here are saved with <paramref name="save"/>.</param>
+    /// <param name="save">Saves the config (default <see cref="NetworkConfig.Save()"/>).</param>
+    /// <param name="autoConnect">Connect the networks marked to connect at start when the window opens.</param>
+    /// <param name="halloyConfigPath">
+    /// Halloy's config.toml: imported once when the window opens and offered in the palette while it exists. Null: no
+    /// Halloy import (the real app passes <see cref="HalloyImporter.DefaultConfigPath"/>).
+    /// </param>
+    /// <param name="launcher">Opens the URLs clicked in the buffer. Null: nothing is ever opened (the real app passes <see cref="SystemLinkLauncher"/>).</param>
+    public MainWindow(SessionManager sessions, NetworkConfig config, Action<NetworkConfig>? save = null, bool autoConnect = false,
+        string? halloyConfigPath = null, ILinkLauncher? launcher = null)
+    {
+        InitializeComponent();
+        Sessions = sessions;
+        sessions.WindowFocused = () => IsActive;
+        _config = config;
+        _save = save ?? (c => c.Save());
+        _autoConnect = autoConnect;
+        View.ShowFormatting = config.MircColors;
+        _halloyConfigPath = halloyConfigPath;
+        _launcher = launcher ?? new NoLinkLauncher();
+        SetAccent(config.Accent);
+
+        var commands = new CommandProcessor(sessions);
+        Tree.Attach(sessions);
+        View.Attach(sessions);
+        Prompt.Attach(sessions, commands);
+        Nicks.Attach(sessions);
+        Status.Attach(sessions, config);
+
+        Tree.ConnectRequested += async (_, s) => await Guard("Conectar", () => ConnectNetworkAsync(s));
+        Tree.DisconnectRequested += async (_, s) => await Guard("Desconectar", () => sessions.DisconnectAsync(s));
+        Tree.EditRequested += async (_, s) => await Guard("Editar red", () => OpenNetworkDialogAsync(s));
+        Tree.RemoveRequested += async (_, s) => await Guard("Eliminar red", () => RemoveNetworkAsync(s));
+        Tree.AddNetworkRequested += async (_, _) => await Guard("Agregar red", () => OpenNetworkDialogAsync(null));
+        View.NicksToggled += (_, _) => ToggleNicks();
+        View.SearchClosed += (_, _) => Prompt.FocusInput();
+        View.LinkActivated += (_, a) => OpenLink(a);
+        Tree.PaletteRequested += (_, _) => TogglePalette();
+        SetUpNativeMenu(commands);
+        var actions = new PaletteActions(
+            Open: b => sessions.Active = b,
+            ToggleConnect: s => _ = PaletteSearch.OffersDisconnect(s)
+                ? Guard("Desconectar", () => sessions.DisconnectAsync(s))
+                : Guard("Conectar", () => ConnectNetworkAsync(s)),
+            AddNetwork: () => _ = Guard("Agregar red", () => OpenNetworkDialogAsync(null)),
+            EditNetwork: s => _ = Guard("Editar red", () => OpenNetworkDialogAsync(s)),
+            StopLocalBouncer: () => _ = Guard("Detener bouncer local", StopLocalBouncerAsync),
+            SetAccent: ApplyAccent,
+            InsertCommand: Prompt.SetInput);
+        Action importHalloy = () => _ = Guard("Importar redes de Halloy", () =>
+        {
+            HalloyImporter.ImportCommand(sessions, _config, halloyConfigPath!, _save);
+            return Task.CompletedTask;
+        });
+        // "importar redes de Halloy" is offered while a Halloy config exists.
+        Palette.Source = query => PaletteSearch.Search(sessions, query,
+            actions with
+            {
+                OpenNetworkList = OpenNetworkList,
+                ImportHalloy = halloyConfigPath is not null && File.Exists(halloyConfigPath) ? importHalloy : null,
+                LogOn = _config.Log,
+                SoundOn = _config.Sound,
+                ToggleSound = ToggleSound,
+                MircColorsOn = _config.MircColors,
+                ToggleMircColors = ToggleMircColors,
+                ToggleLog = ToggleLog,
+                OpenLogFolder = OpenLogFolder,
+                Highlights = sessions.Highlights,
+                RemoveHighlight = w => { sessions.RemoveHighlight(w); if (sessions.Active is { } b) Say(b, $"ya no resaltas {w}"); },
+            });
+        Palette.Dismissed += (_, _) => Prompt.FocusInput();
+        commands.ChannelListRequested += (_, r) =>
+        {
+            Palette.Close();
+            if (Bans.IsOpen) Bans.Close();
+            Channels.Open(r.Session, r.Listing);
+        };
+        commands.BanListRequested += (_, r) =>
+        {
+            Palette.Close();
+            if (Channels.IsOpen) Channels.Close();
+            Bans.Open(r.Session, r.Channel, r.Listing);
+        };
+        Bans.Dismissed += (_, _) => Prompt.FocusInput();
+        Channels.JoinRequested += (_, r) => sessions.OpenChannel(r.Session, r.Channel);
+        Channels.Dismissed += (_, _) => Prompt.FocusInput();
+        // Tunnel: shortcuts must win over the focused text box (Alt+↑ would move its caret) without blocking typing.
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, _) => _swallowText = false, RoutingStrategies.Tunnel);
+        AddHandler(TextInputEvent, OnWindowTextInput, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);
+        SetUpPaneGrips();
+        Nicks.HasMembersChanged += (_, _) => UpdateNicks();
+        Nicks.CommandRequested += (_, command) =>
+        {
+            if (sessions.Active is { Kind: BufferKind.Channel } channel)
+                _ = Guard(command, () => { commands.Execute(channel, command); return Task.CompletedTask; });
+        };
+        Nicks.NickActivated += (_, nick) =>
+        {
+            if (SessionOf(sessions.Active) is { } s && IrcTargets.IsValidTarget(nick)) sessions.Active = s.OpenQuery(nick);
+        };
+
+        foreach (var s in sessions.Sessions) WatchBuffers(s);
+        sessions.Sessions.CollectionChanged += (_, e) =>
+        {
+            foreach (NetworkSession s in e.NewItems ?? Array.Empty<NetworkSession>()) WatchBuffers(s);
+        };
+
+        sessions.Active ??= sessions.Sessions.FirstOrDefault(s => s.Entry.AutoConnect)?.ServerBuffer
+                            ?? sessions.Sessions.FirstOrDefault()?.ServerBuffer;
+        UpdateNicks();
+
+        Opened += (_, _) =>
+        {
+            Prompt.FocusInput();
+            // Halloy's servers, once (before connecting: imported networks never auto-connect).
+            if (_halloyConfigPath is not null)
+            {
+                try { HalloyImporter.AutoImport(sessions, _config, _halloyConfigPath, _save); }
+                catch (Exception ex) { CrashLog.Write("Importar redes de Halloy", ex); }
+            }
+            if (_autoConnect) _ = Guard("Conectar al iniciar", sessions.ConnectAutoAsync);
+            if (_config.ShowNetworkListOnStart) Dispatcher.UIThread.Post(OpenNetworkList);
+        };
+        // The first close is held until every network got its QUIT (at most QuitOnCloseTimeout), then repeated.
+        bool quitSent = false;
+        Closing += async (_, e) =>
+        {
+            if (quitSent) return;
+            quitSent = true;
+            e.Cancel = true;
+            try { await sessions.QuitAllAsync().WaitAsync(QuitOnCloseTimeout); }
+            catch (TimeoutException) { }
+            catch (Exception ex) { CrashLog.Write("QUIT al cerrar", ex); }
+            Dispatcher.UIThread.Post(Close);
+        };
+        Closed += (_, _) => sessions.Dispose();
+    }
+
+    public SessionManager Sessions { get; }
+
+    private void ToggleSound()
+    {
+        _config.Sound = !_config.Sound;
+        _save(_config);
+        if (Sessions.Active is { } b)
+            b.Add(new BufferLine(Sessions.Time.GetUtcNow(), LineKind.System, "", _config.Sound ? "sonido activado" : "sonido desactivado",
+                IsSelf: false, IsHistory: false, IsMention: false));
+    }
+
+    private void ToggleMircColors()
+    {
+        _config.MircColors = !_config.MircColors;
+        _save(_config);
+        View.ShowFormatting = _config.MircColors;
+        if (Sessions.Active is { } b)
+            b.Add(new BufferLine(Sessions.Time.GetUtcNow(), LineKind.System, "", _config.MircColors ? "colores mIRC mostrados" : "colores mIRC quitados",
+                IsSelf: false, IsHistory: false, IsMention: false));
+    }
+
+    private void ToggleLog()
+    {
+        _config.Log = !_config.Log;
+        _save(_config);
+        if (Sessions.Active is { } b)
+            b.Add(new BufferLine(Sessions.Time.GetUtcNow(), LineKind.System, "", _config.Log ? "log activado" : "log desactivado",
+                IsSelf: false, IsHistory: false, IsMention: false));
+    }
+
+    private void OpenLogFolder()
+    {
+        if (SystemOpen.Folder(ChatLog.DefaultRoot)) return;
+        if (Sessions.Active is { } b)
+            b.Add(new BufferLine(Sessions.Time.GetUtcNow(), LineKind.System, "", "no se pudo abrir la carpeta de logs",
+                IsSelf: false, IsHistory: false, IsMention: false));
+    }
+
+    /// <summary>Use the macOS shortcuts (⌘, Option left for typing) instead of Alt; defaults to the running OS (tests set it).</summary>
+    public bool MacShortcuts { get; set; } = OperatingSystem.IsMacOS();
+
+    /// <summary>Sets the accent colour (<c>#RRGGBB</c>) everywhere at once and saves it; invalid colours are ignored.</summary>
+    public void ApplyAccent(string hex)
+    {
+        if (!SetAccent(hex)) return;
+        _config.Accent = hex;
+        _save(_config);
+    }
+
+    /// <summary>Opens the Ctrl+K palette, or closes it when it is open.</summary>
+    public void TogglePalette()
+    {
+        if (Channels.IsOpen || Bans.IsOpen) return;    // the channel and ban lists are modal
+        if (Palette.IsOpen) Palette.Close();
+        else Palette.Open();
+    }
+
+    /// <summary>Does what <paramref name="action"/> says; the palette closes first.</summary>
+    public void RunShortcut(ShortcutAction action)
+    {
+        if (action.Kind != ShortcutKind.OpenPalette) Palette.Close();
+        switch (action.Kind)
+        {
+            case ShortcutKind.OpenPalette:
+                TogglePalette();
+                break;
+            case ShortcutKind.GoToBuffer:
+                if (SessionOf(Sessions.Active) is { } s && Sessions.BufferByIndex(s, action.Index ?? 0) is { } b)
+                    Sessions.Active = b;
+                break;
+            case ShortcutKind.Prev:
+                Sessions.Step(-1);
+                break;
+            case ShortcutKind.Next:
+                Sessions.Step(+1);
+                break;
+            case ShortcutKind.ToggleNicks:
+                ToggleNicks();
+                break;
+            case ShortcutKind.AddNetwork:
+                _ = Guard("Agregar red", () => OpenNetworkDialogAsync(null));
+                break;
+            case ShortcutKind.Search:
+                View.OpenSearch();
+                break;
+            case ShortcutKind.JumpActivity:
+                if (ActivityJump.Next(Sessions) is { } next) Sessions.Active = next;
+                break;
+            case ShortcutKind.Copy:
+                _ = View.CopySelectionAsync();
+                break;
+            case ShortcutKind.NetworkList:
+                OpenNetworkList();
+                break;
+        }
+    }
+
+    /// <summary>Shows or hides the nick list.</summary>
+    public void ToggleNicks()
+    {
+        _showNicks = !_showNicks;
+        UpdateNicks();
+    }
+
+    private static bool SetAccent(string hex)
+    {
+        if (!Color.TryParse(hex, out var color) || Application.Current is not { } app) return false;
+        app.Resources["AccentBrush"] = new SolidColorBrush(color);
+        return true;
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        _swallowText = false;
+        if (Channels.IsOpen)
+        {
+            // The channel list is modal: ↑↓/Enter/Esc go to it wherever the focus is, and no shortcut runs.
+            if (e.Key is Key.Up or Key.Down or Key.Enter or Key.Escape)
+            {
+                e.Handled = true;
+                Channels.HandleKey(e.Key);
+            }
+            return;
+        }
+        if (Bans.IsOpen)
+        {
+            // The ban list is modal like the channel list: ↑↓/Enter/Esc go to it wherever the focus is.
+            if (e.Key is Key.Up or Key.Down or Key.Enter or Key.Escape)
+            {
+                e.Handled = true;
+                Bans.HandleKey(e.Key);
+            }
+            return;
+        }
+        if (Palette.IsOpen && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        {
+            // Wherever the focus went (a click on the overlay), Esc closes the palette.
+            e.Handled = true;
+            Palette.Close();
+            return;
+        }
+        if (Shortcuts.Map(e.Key, e.KeyModifiers, MacShortcuts) is not { } action) return;
+        // With the palette open, without buffer text selected, or with text selected in the focused text box (prompt, search field), ⌘C / Ctrl+C copies from the text box.
+        if (action.Kind == ShortcutKind.Copy
+            && (Palette.IsOpen || !View.HasSelection || FocusManager?.GetFocusedElement() is TextBox { SelectionStart: var a, SelectionEnd: var b } && a != b)) return;
+        e.Handled = true;
+        _swallowText = true;
+        RunShortcut(action);
+    }
+
+    private void OnWindowTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (_swallowText) e.Handled = true;
+    }
+
+    /// <summary>
+    /// A click outside the open palette closes it (the Ctrl+K button toggles it itself); one outside the channel or
+    /// ban list closes that list, so Enter in the prompt afterwards sends instead of joining.
+    /// </summary>
+    private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is not Visual v) return;
+        if (Channels.IsOpen && !Within(Channels, v)) Channels.Close();
+        if (Bans.IsOpen && !Within(Bans, v)) Bans.Close();
+        if (!Palette.IsOpen) return;
+        if (Within(Palette, v) || Within(Tree.PaletteButton, v)) return;
+        Palette.Close();
+    }
+
+    private static bool Within(Visual container, Visual v) => ReferenceEquals(container, v) || container.IsVisualAncestorOf(v);
+
+    /// <summary>IRC events reach the model through this: inline on the UI thread, posted from any other.</summary>
+    private static void RunOnUiThread(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) action();
+        else Dispatcher.UIThread.Post(action);
+    }
+
+    // The saved widths are the user's preference; the applied widths are always the preference clamped to the window.
+    private double _treePref, _nicksPref;
+
+    private void ApplyPaneWidths()
+    {
+        double window = Bounds.Width > 0 ? Bounds.Width : double.IsFinite(Width) && Width > 0 ? Width : 0;
+        var (tree, nicks) = window > 0
+            ? PaneWidths.Apply(window, _treePref, _nicksPref, Nicks.IsVisible)
+            : (PaneWidths.Clamp(PaneWidths.Tree, _treePref), PaneWidths.Clamp(PaneWidths.Nicks, _nicksPref));
+        Tree.Width = tree;
+        Nicks.Width = nicks;
+    }
+
+    private void SetUpPaneGrips()
+    {
+        _treePref = PaneWidths.Clamp(PaneWidths.Tree, _config.TreeWidth);
+        _nicksPref = PaneWidths.Clamp(PaneWidths.Nicks, _config.NicksWidth);
+        ApplyPaneWidths();
+        SizeChanged += (_, _) => ApplyPaneWidths();
+
+        Tree.Grip.Target = Tree;
+        Tree.Grip.Limits = PaneWidths.Tree;
+        Tree.Grip.GrowsToTheRight = true;
+        Tree.Grip.MaxNow = () => PaneWidths.EffectiveMax(PaneWidths.Tree, Bounds.Width, Nicks.IsVisible ? Nicks.Width : 0);
+        Tree.Grip.WidthCommitted += (_, w) =>
+        {
+            _treePref = w; _config.TreeWidth = w; _save(_config);
+            ApplyPaneWidths();                         // a reset must still leave the buffer its 320 px
+        };
+
+        Nicks.Grip.Target = Nicks;
+        Nicks.Grip.Limits = PaneWidths.Nicks;
+        Nicks.Grip.GrowsToTheRight = false;
+        Nicks.Grip.MaxNow = () => PaneWidths.EffectiveMax(PaneWidths.Nicks, Bounds.Width, Tree.Width);
+        Nicks.Grip.WidthCommitted += (_, w) =>
+        {
+            _nicksPref = w; _config.NicksWidth = w; _save(_config);
+            ApplyPaneWidths();
+        };
+    }
+
+    private void UpdateNicks()
+    {
+        Nicks.IsVisible = _showNicks && Nicks.HasMembers;
+        if (_treePref > 0) ApplyPaneWidths();          // showing the list may take room from the tree
+        View.NicksShown = _showNicks;
+    }
+
+    /// <summary>A clicked URL opens in the browser (only the schemes <see cref="LinkPolicy"/> allows); a channel opens or is joined.</summary>
+    private void OpenLink(Views.LinkActivation a)
+    {
+        switch (a.Link.Kind)
+        {
+            case LinkKind.Url:
+                if (LinkPolicy.ToUri(a.Link.Target) is not { } uri || !_launcher.Open(uri)) Say(a.Buffer, "no se pudo abrir el enlace");
+                break;
+            case LinkKind.Channel:
+                if (SessionOf(a.Buffer) is { } s) Sessions.OpenChannel(s, a.Link.Target);
+                break;
+            case LinkKind.Action:
+                if (!Enum.TryParse<LineAction>(a.Link.Target, out var act) || SessionOf(a.Buffer) is not { } owner) break;
+                if (act == LineAction.SaveNetwork) Sessions.SaveTemporary(owner);
+                else if (act != LineAction.None) owner.RunLineAction(act, a.Link.ActionId);
+                break;
+        }
+    }
+
+    private sealed class NoLinkLauncher : ILinkLauncher
+    {
+        public bool Open(Uri uri) => false;
+    }
+
+    private NetworkSession? SessionOf(Buffer? b) =>
+        b is null ? null : Sessions.Sessions.FirstOrDefault(s => ReferenceEquals(s.ServerBuffer, b) || s.Buffers.Contains(b));
+
+    /// <summary>A channel or query that opens while its network's server buffer is on screen comes to the front.</summary>
+    private void WatchBuffers(NetworkSession s)
+    {
+        s.Buffers.CollectionChanged += (_, e) =>
+        {
+            if (e.Action != NotifyCollectionChangedAction.Add || e.NewItems is null) return;
+            if (Sessions.Active is null || ReferenceEquals(Sessions.Active, s.ServerBuffer))
+                Sessions.Active = (Buffer)e.NewItems[0]!;
+        };
+    }
+
+    // ---- networks -----------------------------------------------------------
+
+    /// <summary>
+    /// Connects <paramref name="s"/>; a remote bouncer whose certificate was never confirmed is confirmed first (trust
+    /// on first use), as the network dialog does.
+    /// </summary>
+    private async Task ConnectNetworkAsync(NetworkSession s)
+    {
+        Sessions.Active = s.ServerBuffer;
+        var entry = s.Entry;
+        if (entry.ViaBouncer && s.Via != "bnc local" && entry.BouncerHost.Length > 0
+            && string.IsNullOrWhiteSpace(entry.BouncerFingerprint))
+        {
+            var copy = entry.Clone();
+            bool confirmed = await FingerprintDialog.ConfirmBouncerAsync(this, copy, text =>
+            {
+                if (text.Length > 0) Say(s.ServerBuffer, text);
+            });
+            if (!confirmed) return;
+            await Sessions.UpdateNetworkAsync(s, copy);
+        }
+        await Sessions.ConnectAsync(s);
+    }
+
+    /// <summary>Removes <paramref name="s"/> and its saved settings and passwords, after the user confirms.</summary>
+    private async Task RemoveNetworkAsync(NetworkSession s, Window? owner = null)
+    {
+        if (!await Views.ConfirmDialog.AskAsync(owner ?? this, Presentation.UiText.RemoveNetworkQuestion(s.Entry.Name), "eliminar"))
+            return;
+        await Sessions.RemoveNetworkAsync(s);
+        if (s.Entry.UseLocalBouncer) await RefreshLocalBouncerAsync(Sessions.Active);
+    }
+
+    /// <summary>
+    /// Opens the network dialog to add a network (<paramref name="editing"/> null) or edit <paramref name="editing"/>;
+    /// when it is saved, adds or updates the network, saves the config (identity included), refreshes the local
+    /// bouncer it touches, and connects it.
+    /// </summary>
+    private async Task OpenNetworkDialogAsync(NetworkSession? editing, Window? owner = null)
+    {
+        var original = editing?.Entry;
+        // A /connect network reaches the config only through [guardar red]; the dialog would save it silently.
+        if (editing is { IsSaved: false })
+        {
+            Say(editing.ServerBuffer, "guarda la red para poder editarla");
+            return;
+        }
+        var liveNames = Sessions.Sessions.Where(x => !ReferenceEquals(x.Entry, original)).Select(x => x.Entry.Name);
+        if (await NetworkDialog.ShowAsync(owner ?? this, _config, original, liveNames) is not { } edited) return;
+
+        var s = editing;
+        if (s is null || !Sessions.Sessions.Contains(s))
+            s = Sessions.AddNetwork(edited);
+        else if (!edited.SameSettings(original!))
+            await Sessions.UpdateNetworkAsync(s, edited);
+        _save(_config);                                // nick, user, real name
+
+        if (original?.UseLocalBouncer == true || edited.UseLocalBouncer) await RefreshLocalBouncerAsync(s.ServerBuffer);
+
+        Sessions.Active = s.ServerBuffer;
+        await Sessions.ConnectAsync(s);
+    }
+
+    /// <summary>
+    /// Rewrites the local bouncer config from the current networks and reloads a running bouncer, so an edited or
+    /// removed network does not linger there until the next connect. A failure is logged and reported in
+    /// <paramref name="report"/> but does not stop what comes next (connecting the edited network).
+    /// </summary>
+    private async Task RefreshLocalBouncerAsync(Buffer? report)
+    {
+        if (!LocalBouncerManager.IsSupported) return;
+        try
+        {
+            var manager = new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, LocalBouncerManager.FindBinary() ?? "");
+            await LocalBouncerManager.ConfigLock.WaitAsync();
+            try
+            {
+                await Task.Run(() => manager.Refresh(_config));
+            }
+            finally
+            {
+                LocalBouncerManager.ConfigLock.Release();
+            }
+            _save(_config);                            // keeps a generated local password
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("Actualizar bouncer local", ex);
+            if (report is not null) Say(report, $"No se pudo actualizar el bouncer local: {ex.Message}");
+        }
+    }
+
+    private async Task StopLocalBouncerAsync()
+    {
+        var manager = new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, "");
+        await Task.Run(manager.Stop);
+        if (Sessions.Active is { } b) Say(b, "Bouncer local detenido.");
+    }
+
+    private static void Say(Buffer b, string text) =>
+        b.Add(new BufferLine(DateTimeOffset.UtcNow, LineKind.System, "", text, IsSelf: false, IsHistory: false, IsMention: false));
+
+    private async Task Guard(string what, Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write(what, ex);
+            if (Sessions.Active is { } b) Say(b, $"{what}: {ex.Message}");
+        }
+    }
+}

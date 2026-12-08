@@ -1,0 +1,182 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SexyIRC.App.NetworkDialog"
+        Icon="avares://sexyirc/Assets/sexyirc.png"
+        Title="SexyIRC — red"
+        Width="580" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource MenuBgBrush}">
+    <!-- › agregar red [Esc] / [directa] [bouncer local] [bouncer remoto] / fields / identidad / identidad de esta red / [cancelar] [guardar y conectar] -->
+    <Border BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,10,*,Auto">
+                    <TextBlock Grid.Column="0" Text="›" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" x:Name="HeaderText" Text="agregar red" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextStrongBrush}" FontWeight="Medium"/>
+                    <Border Grid.Column="3" Classes="kbd"><TextBlock Text="Esc"/></Border>
+                </Grid>
+            </Border>
+
+            <Border DockPanel.Dock="Top" Padding="18,0"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <StackPanel Orientation="Horizontal" Spacing="18">
+                    <Button x:Name="DirectTab" Classes="ttab" Content="[directa]"/>
+                    <Button x:Name="LocalTab" Classes="ttab" Content="[bouncer local]"/>
+                    <Button x:Name="RemoteTab" Classes="ttab" Content="[bouncer remoto]"/>
+                </StackPanel>
+            </Border>
+
+            <Border DockPanel.Dock="Bottom" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="ErrorText" Grid.Column="0" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Margin="0,0,12,0" FontSize="12" Foreground="{DynamicResource OpBrush}"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="CancelButton" Classes="tbtn" Content="[cancelar]" IsCancel="True"/>
+                        <Button x:Name="SaveButton" Classes="tbtn" IsDefault="True">
+                            <TextBlock Text="[guardar y conectar]" Foreground="{DynamicResource AccentBrush}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <StackPanel Margin="18,14,18,16" Spacing="8">
+                <!-- Only when adding: fills server, port and tls of a well-known network. -->
+                <Grid x:Name="PresetRow" ColumnDefinitions="128,*">
+                    <TextBlock Classes="flabel" Text="red conocida"/>
+                    <ComboBox Grid.Column="1" x:Name="PresetBox" Classes="tfield" PlaceholderText="elegir…"
+                              HorizontalAlignment="Stretch"/>
+                </Grid>
+                <Grid ColumnDefinitions="128,*">
+                    <TextBlock Classes="flabel" Text="nombre"/>
+                    <TextBox Grid.Column="1" x:Name="NameBox" Classes="tfield" Watermark="homelab"/>
+                </Grid>
+
+                <!-- Direct and local bouncer: the IRC server itself. -->
+                <StackPanel x:Name="ServerPanel" Spacing="8">
+                    <Grid ColumnDefinitions="128,*,12,Auto,8,72">
+                        <TextBlock Classes="flabel" Text="servidor"/>
+                        <TextBox Grid.Column="1" x:Name="HostBox" Classes="tfield" Watermark="irc.libera.chat"/>
+                        <TextBlock Grid.Column="3" Classes="flabel" Text="puerto"/>
+                        <TextBox Grid.Column="5" x:Name="PortBox" Classes="tfield"/>
+                    </Grid>
+                    <WrapPanel Margin="128,2,0,2">
+                        <CheckBox x:Name="TlsCheck" Classes="tcheck" Content="tls" Margin="0,0,22,0"/>
+                        <CheckBox x:Name="AllowInvalidCertCheck" Classes="tcheck" Content="aceptar certificado no válido"/>
+                    </WrapPanel>
+                    <CheckBox x:Name="SaslCheck" Classes="tcheck" Content="sasl" Margin="128,0,0,0"/>
+                    <Grid x:Name="SaslPanel" ColumnDefinitions="128,*,12,*">
+                        <TextBlock Classes="flabel" Text="cuenta sasl"/>
+                        <TextBox Grid.Column="1" x:Name="SaslAccountBox" Classes="tfield" Watermark="cuenta"/>
+                        <TextBox Grid.Column="3" x:Name="SaslPasswordBox" Classes="tfield" PasswordChar="•" Watermark="contraseña"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="128,*">
+                        <TextBlock Classes="flabel" Text="autojoin"/>
+                        <TextBox Grid.Column="1" x:Name="AutojoinBox" Classes="tfield" Watermark="#canal #otro"/>
+                    </Grid>
+                </StackPanel>
+
+                <!-- Direct only: the server password (PASS, e.g. a ZNC login). -->
+                <Grid x:Name="ServerPasswordRow" ColumnDefinitions="128,*">
+                    <TextBlock Classes="flabel" Text="contraseña"/>
+                    <TextBox Grid.Column="1" x:Name="ServerPasswordBox" Classes="tfield" PasswordChar="•"
+                             Watermark="del servidor (opcional)"/>
+                </Grid>
+
+                <!-- Direct only: SOCKS5 proxy (DCC is off on a proxied network). -->
+                <StackPanel x:Name="ProxyPanel" Spacing="8">
+                    <CheckBox x:Name="ProxyCheck" Classes="tcheck" Content="proxy socks5" Margin="128,0,0,0"/>
+                    <Grid x:Name="ProxyHostRow" ColumnDefinitions="128,*,12,Auto,8,72">
+                        <TextBlock Classes="flabel" Text="proxy"/>
+                        <TextBox Grid.Column="1" x:Name="ProxyHostBox" Classes="tfield" Watermark="127.0.0.1"/>
+                        <TextBlock Grid.Column="3" Classes="flabel" Text="puerto"/>
+                        <TextBox Grid.Column="5" x:Name="ProxyPortBox" Classes="tfield"/>
+                    </Grid>
+                    <Grid x:Name="ProxyLoginRow" ColumnDefinitions="128,*,12,*">
+                        <TextBlock Classes="flabel" Text="usuario proxy"/>
+                        <TextBox Grid.Column="1" x:Name="ProxyUserBox" Classes="tfield" Watermark="opcional"/>
+                        <TextBox Grid.Column="3" x:Name="ProxyPasswordBox" Classes="tfield" PasswordChar="•" Watermark="contraseña"/>
+                    </Grid>
+                    <TextBlock Margin="128,0,0,0" FontSize="11" Text="con proxy, dcc queda desactivado en esta red"
+                               Foreground="{DynamicResource DecorBrush}"/>
+                </StackPanel>
+
+                <!-- Local bouncer: its state and the stop button. -->
+                <Border x:Name="LocalPanel" Margin="0,4,0,0" Padding="12,10" CornerRadius="3"
+                        Background="{DynamicResource StatusBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,8,*,Auto">
+                            <Ellipse x:Name="LocalDot" Width="6" Height="6" VerticalAlignment="Center"
+                                     Fill="{DynamicResource DecorBrush}"/>
+                            <TextBlock Grid.Column="2" x:Name="LocalStatusText" Text="detenido" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource RowTextBrush}"/>
+                            <Button Grid.Column="3" x:Name="StopLocalButton" Classes="tbtn" Content="[detener]"/>
+                        </Grid>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                                   Text="El bouncer local sigue conectado aunque cierres SexyIRC, pero no mientras la computadora está dormida."/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Remote bouncer: where it is, the login and the pinned certificate. -->
+                <StackPanel x:Name="RemotePanel" Spacing="8">
+                    <Grid ColumnDefinitions="128,*,12,Auto,8,72">
+                        <TextBlock Classes="flabel" Text="bouncer"/>
+                        <TextBox Grid.Column="1" x:Name="BouncerHostBox" Classes="tfield" Watermark="pi.example.lan"/>
+                        <TextBlock Grid.Column="3" Classes="flabel" Text="puerto"/>
+                        <TextBox Grid.Column="5" x:Name="BouncerPortBox" Classes="tfield"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="128,*">
+                        <TextBlock Classes="flabel" Text="usuario"/>
+                        <TextBox Grid.Column="1" x:Name="BouncerUserBox" Classes="tfield" Watermark="usuario/red@cliente"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="128,*">
+                        <TextBlock Classes="flabel" Text="contraseña"/>
+                        <TextBox Grid.Column="1" x:Name="BouncerPasswordBox" Classes="tfield" PasswordChar="•"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="128,*">
+                        <TextBlock Classes="flabel" Text="huella" VerticalAlignment="Top"/>
+                        <TextBlock Grid.Column="1" x:Name="FingerprintText" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{DynamicResource MutedBrush}"/>
+                    </Grid>
+                </StackPanel>
+
+                <!-- Shared by every network (unless it has its own, below). -->
+                <Grid ColumnDefinitions="Auto,10,*" Margin="0,8,0,0">
+                    <TextBlock Classes="section" Margin="0" Text="identidad"/>
+                    <Border Grid.Column="2" Height="1" VerticalAlignment="Center" Background="{DynamicResource BorderBrush}"/>
+                </Grid>
+                <Grid ColumnDefinitions="128,*">
+                    <TextBlock Classes="flabel" Text="nick"/>
+                    <TextBox Grid.Column="1" x:Name="NickBox" Classes="tfield"/>
+                </Grid>
+                <Grid ColumnDefinitions="128,*,12,Auto,8,*">
+                    <TextBlock Classes="flabel" Text="usuario"/>
+                    <TextBox Grid.Column="1" x:Name="UserBox" Classes="tfield"/>
+                    <TextBlock Grid.Column="3" Classes="flabel" Text="nombre real"/>
+                    <TextBox Grid.Column="5" x:Name="RealNameBox" Classes="tfield"/>
+                </Grid>
+
+                <!-- Direct only: this network's own identity; empty fields use the shared one (shown as placeholders). -->
+                <StackPanel x:Name="NetworkIdentityPanel" Spacing="8">
+                    <Grid ColumnDefinitions="Auto,10,*" Margin="0,8,0,0">
+                        <TextBlock Classes="section" Margin="0" Text="identidad de esta red (opcional)"/>
+                        <Border Grid.Column="2" Height="1" VerticalAlignment="Center" Background="{DynamicResource BorderBrush}"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="128,*">
+                        <TextBlock Classes="flabel" Text="nick"/>
+                        <TextBox Grid.Column="1" x:Name="NetworkNickBox" Classes="tfield"/>
+                    </Grid>
+                    <Grid ColumnDefinitions="128,*,12,Auto,8,*">
+                        <TextBlock Classes="flabel" Text="usuario"/>
+                        <TextBox Grid.Column="1" x:Name="NetworkUserBox" Classes="tfield"/>
+                        <TextBlock Grid.Column="3" Classes="flabel" Text="nombre real"/>
+                        <TextBox Grid.Column="5" x:Name="NetworkRealNameBox" Classes="tfield"/>
+                    </Grid>
+                </StackPanel>
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</Window>
