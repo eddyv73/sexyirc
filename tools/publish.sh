@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/binario"
 BOUNCER_PROJECT="$ROOT/src/SexyIRC.Bouncer/SexyIRC.Bouncer.csproj"
 APP_PROJECT="$ROOT/src/SexyIRC.App/SexyIRC.App.csproj"
-VERSION="0.2.0"
+VERSION="0.3.0"
 BOUNCER_RIDS=(linux-arm64 linux-x64 osx-arm64 osx-x64)
 
 STAGING="$(mktemp -d)"
