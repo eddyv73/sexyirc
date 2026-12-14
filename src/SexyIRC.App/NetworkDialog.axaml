@@ -3,7 +3,7 @@
         x:Class="SexyIRC.App.NetworkDialog"
         Icon="avares://sexyirc/Assets/sexyirc.png"
         Title="SexyIRC — red"
-        Width="580" SizeToContent="Height"
+        Width="580" SizeToContent="Height" MaxHeight="760"
         CanResize="False" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource MenuBgBrush}">
@@ -43,6 +43,8 @@
                 </Grid>
             </Border>
 
+            <!-- Grows with the tab up to the window's MaxHeight, then scrolls (the direct tab with every field). -->
+            <ScrollViewer x:Name="FieldsScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="18,14,18,16" Spacing="8">
                 <!-- Only when adding: fills server, port and tls of a well-known network. -->
                 <Grid x:Name="PresetRow" ColumnDefinitions="128,*">
@@ -75,7 +77,8 @@
                     </Grid>
                     <Grid ColumnDefinitions="128,*">
                         <TextBlock Classes="flabel" Text="autojoin"/>
-                        <TextBox Grid.Column="1" x:Name="AutojoinBox" Classes="tfield" Watermark="#canal #otro"/>
+                        <TextBox Grid.Column="1" x:Name="AutojoinBox" Classes="tfield" Watermark="#canal o #canal:clave, separados por espacios"
+                                 ToolTip.Tip="#canal o #canal:clave, separados por espacios"/>
                     </Grid>
                 </StackPanel>
 
@@ -136,12 +139,22 @@
                         <TextBlock Classes="flabel" Text="contraseña"/>
                         <TextBox Grid.Column="1" x:Name="BouncerPasswordBox" Classes="tfield" PasswordChar="•"/>
                     </Grid>
-                    <Grid ColumnDefinitions="128,*">
+                    <Grid ColumnDefinitions="128,*,12,Auto">
                         <TextBlock Classes="flabel" Text="huella" VerticalAlignment="Top"/>
                         <TextBlock Grid.Column="1" x:Name="FingerprintText" TextWrapping="Wrap" FontSize="12"
-                                   Foreground="{DynamicResource MutedBrush}"/>
+                                   VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
+                        <!-- Drops the pinned certificate (on save): the next connection asks again, as on first use. -->
+                        <Button Grid.Column="3" x:Name="ForgetFingerprintButton" Classes="tbtn" Content="[olvidar huella]"
+                                VerticalAlignment="Top"/>
                     </Grid>
                 </StackPanel>
+
+                <!-- Every mode: commands run once connected (through a bouncer they still reach the network). -->
+                <Grid ColumnDefinitions="128,*">
+                    <TextBlock Classes="flabel" Text="al conectar" VerticalAlignment="Top" Margin="0,6,0,0"/>
+                    <TextBox Grid.Column="1" x:Name="ConnectCommandsBox" Classes="tfield" AcceptsReturn="True"
+                             TextWrapping="NoWrap" Height="62" Padding="8,5" VerticalContentAlignment="Top" Watermark="una orden por línea: /msg NickServ IDENTIFY …"/>
+                </Grid>
 
                 <!-- Shared by every network (unless it has its own, below). -->
                 <Grid ColumnDefinitions="Auto,10,*" Margin="0,8,0,0">
@@ -169,6 +182,10 @@
                         <TextBlock Classes="flabel" Text="nick"/>
                         <TextBox Grid.Column="1" x:Name="NetworkNickBox" Classes="tfield"/>
                     </Grid>
+                    <Grid ColumnDefinitions="128,*">
+                        <TextBlock Classes="flabel" Text="nick alterno"/>
+                        <TextBox Grid.Column="1" x:Name="AltNickBox" Classes="tfield"/>
+                    </Grid>
                     <Grid ColumnDefinitions="128,*,12,Auto,8,*">
                         <TextBlock Classes="flabel" Text="usuario"/>
                         <TextBox Grid.Column="1" x:Name="NetworkUserBox" Classes="tfield"/>
@@ -177,6 +194,7 @@
                     </Grid>
                 </StackPanel>
             </StackPanel>
+            </ScrollViewer>
         </DockPanel>
     </Border>
 </Window>

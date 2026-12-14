@@ -6,7 +6,7 @@ namespace SexyIRC.Tests;
 public class SessionAwayTests
 {
     [Fact]
-    public async Task Away_SendsAway_WithDefaultReason()
+    public async Task Away_WithoutReason_IsBack()
     {
         var h = await SessionHarness.ConnectedAsync("#lobby");
         var p = new SexyIRC.App.Model.CommandProcessor(h.Manager);
@@ -14,7 +14,7 @@ public class SessionAwayTests
         p.Execute(lobby, "/away");
         p.Execute(lobby, "/away comiendo");
         p.Execute(lobby, "/back");
-        Assert.Equal(["AWAY :ausente", "AWAY :comiendo", "AWAY"], h.Sent);
+        Assert.Equal(["AWAY", "AWAY :comiendo", "AWAY"], h.Sent);
     }
 
     [Fact]

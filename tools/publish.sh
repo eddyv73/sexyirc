@@ -115,6 +115,7 @@ for arch in arm64 x64; do
   <key>CFBundleIconFile</key><string>SexyIRC</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>SexyIRC se conecta a servidores IRC y bouncers de tu red local.</string>
 </dict>
 </plist>
 PLIST

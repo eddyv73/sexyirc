@@ -21,6 +21,8 @@ public sealed class IrcConnection : IAsyncDisposable
     private static readonly TimeSpan FlushTimeout = TimeSpan.FromSeconds(2);
 
     private TcpClient? _tcp;
+    private bool _tlsStarted;
+    private bool _certificateChecked;
     private Stream? _stream;
     private CancellationTokenSource? _cts;
     private Task? _readLoop;
@@ -46,40 +48,83 @@ public sealed class IrcConnection : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Opens the connection (and the TLS session). Throws <see cref="ConnectTimeoutException"/> when the TCP connection and
+    /// the handshake together take longer than <see cref="IrcConnectionOptions.ConnectTimeout"/>.
+    /// </summary>
     public async Task ConnectAsync(CancellationToken cancellationToken = default)
     {
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-        if (_options.Proxy is { } proxy)
+        using var limit = new CancellationTokenSource();
+        if (_options.ConnectTimeout > TimeSpan.Zero && _options.ConnectTimeout != Timeout.InfiniteTimeSpan)
+            limit.CancelAfter(_options.ConnectTimeout);
+        using var connecting = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, limit.Token);
+        try
         {
-            _tcp = await Socks5Client.ConnectAsync(proxy, _options.Host, _options.Port, _options.ProxyTimeout, _cts.Token).ConfigureAwait(false);
-            _tcp.NoDelay = true;
+            await OpenAsync(connecting.Token).ConfigureAwait(false);
         }
-        else
+        // Whatever a cut-off connect throws (a cancel, or an I/O error from the aborted handshake) is the timeout.
+        catch (Exception) when (limit.IsCancellationRequested && !_cts.IsCancellationRequested)
         {
-            _tcp = new TcpClient { NoDelay = true };
-            await _tcp.ConnectAsync(_options.Host, _options.Port, _cts.Token).ConfigureAwait(false);
+            _stream?.Dispose();
+            _tcp?.Dispose();
+            throw new ConnectTimeoutException(_options.ConnectTimeout, _tlsStarted);
         }
-
-        Stream stream = _tcp.GetStream();
-        if (_options.UseTls)
-        {
-            var ssl = new SslStream(stream, leaveInnerStreamOpen: false, ValidateCertificate);
-            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-            {
-                TargetHost = _options.Host,
-                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
-            }, _cts.Token).ConfigureAwait(false);
-            stream = ssl;
-        }
-        _stream = stream;
 
         _readLoop = Task.Run(() => ReadLoopAsync(_cts.Token));
         _writeLoop = Task.Run(() => WriteLoopAsync(_cts.Token));
     }
 
+    private async Task OpenAsync(CancellationToken ct)
+    {
+        if (_options.Proxy is { } proxy)
+        {
+            _tcp = await Socks5Client.ConnectAsync(proxy, _options.Host, _options.Port, _options.ProxyTimeout, ct).ConfigureAwait(false);
+            _tcp.NoDelay = true;
+        }
+        else
+        {
+            _tcp = new TcpClient { NoDelay = true };
+            await _tcp.ConnectAsync(_options.Host, _options.Port, ct).ConfigureAwait(false);
+        }
+
+        Stream stream = _tcp.GetStream();
+        if (_options.UseTls)
+        {
+            _tlsStarted = true;
+            var ssl = new SslStream(stream, leaveInnerStreamOpen: false, ValidateCertificate);
+            try
+            {
+                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+                {
+                    TargetHost = _options.Host,
+                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                }, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when ((ex is AuthenticationException or IOException) && !ct.IsCancellationRequested)
+            {
+                await ssl.DisposeAsync().ConfigureAwait(false);
+                throw new TlsFailureException(CertificateErrors, _certificateChecked,
+                    !string.IsNullOrWhiteSpace(_options.CertificateFingerprint), ex);
+            }
+            stream = ssl;
+        }
+        _stream = stream;
+    }
+
+    /// <summary>The TCP connection was made and the TLS handshake had begun.</summary>
+    public bool TlsStarted => _tlsStarted;
+
+    /// <summary>Errors of the last certificate check (None when it passed or was not made).</summary>
+    public SslPolicyErrors CertificateErrors { get; private set; }
+
+    /// <summary>The exception that ended the read loop (null for a clean close or a cancel).</summary>
+    public Exception? Error { get; private set; }
+
     private bool ValidateCertificate(object sender, X509Certificate? cert, X509Chain? chain, SslPolicyErrors errors)
     {
+        CertificateErrors = errors;
+        _certificateChecked = true;
         if (!string.IsNullOrWhiteSpace(_options.CertificateFingerprint))
             return cert is not null && CertificatePinning.Matches(cert, _options.CertificateFingerprint);
         return errors == SslPolicyErrors.None || _options.AllowInvalidCertificate;
@@ -108,7 +153,7 @@ public sealed class IrcConnection : IAsyncDisposable
             }
         }
         catch (OperationCanceledException) { reason = null; }
-        catch (Exception ex) { reason = ex.Message; }
+        catch (Exception ex) { reason = ex.Message; Error = ex; }
         finally
         {
             Disconnected?.Invoke(this, reason);
@@ -149,4 +194,29 @@ public sealed class IrcConnection : IAsyncDisposable
         await DisconnectAsync().ConfigureAwait(false);
         _cts?.Dispose();
     }
+}
+
+/// <summary>The connection (TCP, then TLS) took longer than <see cref="IrcConnectionOptions.ConnectTimeout"/>.</summary>
+public sealed class ConnectTimeoutException(TimeSpan limit, bool duringTls)
+    : TimeoutException(duringTls ? $"TLS handshake not finished within {limit.TotalSeconds:0} s." : $"No connection within {limit.TotalSeconds:0} s.")
+{
+    /// <summary>The TCP connection was made: the TLS handshake is what did not finish (often a plain-text port).</summary>
+    public bool DuringTls { get; } = duringTls;
+}
+
+/// <summary>The TLS handshake failed: the certificate was refused, or the other end does not speak TLS.</summary>
+public sealed class TlsFailureException(SslPolicyErrors errors, bool certificateSeen, bool pinned, Exception inner)
+    : AuthenticationException(inner.Message, inner)
+{
+    /// <summary>What was wrong with the certificate (None when it was fine or never arrived).</summary>
+    public SslPolicyErrors CertificateErrors { get; } = errors;
+
+    /// <summary>The server sent a certificate: TLS was spoken. False: the port most likely is plain text.</summary>
+    public bool CertificateSeen { get; } = certificateSeen;
+
+    /// <summary>The connection pins a fingerprint (a bouncer): a refusal means the certificate changed.</summary>
+    public bool Pinned { get; } = pinned;
+
+    /// <summary>The certificate was received and refused.</summary>
+    public bool CertificateRejected => CertificateSeen && (Pinned || CertificateErrors != SslPolicyErrors.None);
 }

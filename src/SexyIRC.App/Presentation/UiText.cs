@@ -129,6 +129,22 @@ public static class UiText
     public static string RemoveNetworkQuestion(string network) =>
         $"¿Eliminar la red {network}? Se borran su configuración y contraseñas guardadas.";
 
+    /// <summary>Shown in the empty server buffer of a network that is not connected: how to connect it.</summary>
+    public const string ConnectHint = "para conectar: doble clic en la red, ⋯ → conectar, o escribe /join #canal";
+
+    /// <summary>Something needs the connection and the network is down: says how to connect.</summary>
+    public const string NotConnected = "No conectado: doble clic en la red, ⋯ → conectar o /reconnect.";
+
+    /// <summary>After disconnecting by hand (/quit, "desconectar"): how to come back.</summary>
+    public const string Disconnected = "Desconectado. Para volver: /reconnect, doble clic en la red o ⋯ → conectar.";
+
+    /// <summary>Line offered once the server accepts a /nick: saves it as the user's nick.</summary>
+    public static string SaveNickOffer(string nick) => $"ahora eres {nick} · [guardar como mi nick]";
+
+    public const string NickPromptTitle = "elige tu nick";
+
+    public const string NickPromptHint = "así te verán en todas las redes;\npuedes cambiarlo luego en ⋯ → editar";
+
     /// <summary>Kind column of the command palette: "canal", "privado", "red", "comando", "tema".</summary>
     public static string PaletteKind(Model.PaletteKind kind) => kind switch
     {

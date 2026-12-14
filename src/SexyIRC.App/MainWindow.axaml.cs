@@ -43,7 +43,7 @@ public partial class MainWindow : Window
     // the first connection's events must reach them (a chained ctor cannot run anything before that ctor's body).
     private static SessionManager Build(NetworkConfig config) =>
         LoadScripts(new SessionManager(config, options => new IrcClient(options), RunOnUiThread, log: new ChatLog(ChatLog.DefaultRoot),
-            sound: new SystemAlertSound()), ScriptHost.DefaultFolder);
+            sound: new SystemAlertSound()) { Notifier = new SystemNotifier() }, ScriptHost.DefaultFolder);
 
     /// <summary>Gives <paramref name="sessions"/> a script host on <paramref name="folder"/> and loads its scripts.</summary>
     internal static SessionManager LoadScripts(SessionManager sessions, string folder)
@@ -73,11 +73,16 @@ public partial class MainWindow : Window
         _save = save ?? (c => c.Save());
         _autoConnect = autoConnect;
         View.ShowFormatting = config.MircColors;
+        View.HideJoinParts = config.HideJoinParts;
         _halloyConfigPath = halloyConfigPath;
         _launcher = launcher ?? new NoLinkLauncher();
         SetAccent(config.Accent);
 
-        var commands = new CommandProcessor(sessions);
+        var commands = new CommandProcessor(sessions)
+        {
+            ConnectNetwork = ConnectNetworkAsync,
+            EnsureSharedNick = () => EnsureNickAsync(null),
+        };
         Tree.Attach(sessions);
         View.Attach(sessions);
         Prompt.Attach(sessions, commands);
@@ -120,12 +125,18 @@ public partial class MainWindow : Window
                 ToggleSound = ToggleSound,
                 MircColorsOn = _config.MircColors,
                 ToggleMircColors = ToggleMircColors,
+                NotificationsOn = _config.Notifications,
+                ToggleNotifications = ToggleNotifications,
+                HideJoinPartsOn = _config.HideJoinParts,
+                ToggleHideJoinParts = ToggleHideJoinParts,
                 ToggleLog = ToggleLog,
                 OpenLogFolder = OpenLogFolder,
                 Highlights = sessions.Highlights,
                 RemoveHighlight = w => { sessions.RemoveHighlight(w); if (sessions.Active is { } b) Say(b, $"ya no resaltas {w}"); },
             });
         Palette.Dismissed += (_, _) => Prompt.FocusInput();
+        Prompt.PageRequested += (_, direction) => View.ScrollPage(direction);
+        Prompt.BottomRequested += (_, _) => View.ScrollToBottom();
         commands.ChannelListRequested += (_, r) =>
         {
             Palette.Close();
@@ -158,10 +169,17 @@ public partial class MainWindow : Window
             if (SessionOf(sessions.Active) is { } s && IrcTargets.IsValidTarget(nick)) sessions.Active = s.OpenQuery(nick);
         };
 
-        foreach (var s in sessions.Sessions) WatchBuffers(s);
+        // Connect commands run as if typed in the network's server buffer; the guard's label never holds their text.
+        void Watch(NetworkSession s)
+        {
+            WatchBuffers(s);
+            s.ConnectCommandDue += (_, command) =>
+                _ = Guard("Comando de conexión", () => { commands.Execute(s.ServerBuffer, command); return Task.CompletedTask; });
+        }
+        foreach (var s in sessions.Sessions) Watch(s);
         sessions.Sessions.CollectionChanged += (_, e) =>
         {
-            foreach (NetworkSession s in e.NewItems ?? Array.Empty<NetworkSession>()) WatchBuffers(s);
+            foreach (NetworkSession s in e.NewItems ?? Array.Empty<NetworkSession>()) Watch(s);
         };
 
         sessions.Active ??= sessions.Sessions.FirstOrDefault(s => s.Entry.AutoConnect)?.ServerBuffer
@@ -177,7 +195,9 @@ public partial class MainWindow : Window
                 try { HalloyImporter.AutoImport(sessions, _config, _halloyConfigPath, _save); }
                 catch (Exception ex) { CrashLog.Write("Importar redes de Halloy", ex); }
             }
-            if (_autoConnect) _ = Guard("Conectar al iniciar", sessions.ConnectAutoAsync);
+            // First start: the default networks do not connect by themselves, so their server buffers say how.
+            sessions.ShowConnectHints();
+            if (_autoConnect) _ = Guard("Conectar al iniciar", ConnectAtStartAsync);
             if (_config.ShowNetworkListOnStart) Dispatcher.UIThread.Post(OpenNetworkList);
         };
         // The first close is held until every network got its QUIT (at most QuitOnCloseTimeout), then repeated.
@@ -204,6 +224,22 @@ public partial class MainWindow : Window
         if (Sessions.Active is { } b)
             b.Add(new BufferLine(Sessions.Time.GetUtcNow(), LineKind.System, "", _config.Sound ? "sonido activado" : "sonido desactivado",
                 IsSelf: false, IsHistory: false, IsMention: false));
+    }
+
+    private void ToggleNotifications()
+    {
+        _config.Notifications = !_config.Notifications;
+        _save(_config);
+        if (Sessions.Active is { } b) Say(b, _config.Notifications ? "notificaciones activadas" : "notificaciones desactivadas");
+    }
+
+    private void ToggleHideJoinParts()
+    {
+        _config.HideJoinParts = !_config.HideJoinParts;
+        _save(_config);
+        View.HideJoinParts = _config.HideJoinParts;
+        if (Sessions.Active is { } b)
+            Say(b, _config.HideJoinParts ? "entradas y salidas ocultas (salvo de quien habló hace poco)" : "entradas y salidas mostradas");
     }
 
     private void ToggleMircColors()
@@ -435,6 +471,7 @@ public partial class MainWindow : Window
             case LinkKind.Action:
                 if (!Enum.TryParse<LineAction>(a.Link.Target, out var act) || SessionOf(a.Buffer) is not { } owner) break;
                 if (act == LineAction.SaveNetwork) Sessions.SaveTemporary(owner);
+                else if (act == LineAction.SaveNick) Sessions.SaveNick(owner);
                 else if (act != LineAction.None) owner.RunLineAction(act, a.Link.ActionId);
                 break;
         }
@@ -465,9 +502,10 @@ public partial class MainWindow : Window
     /// Connects <paramref name="s"/>; a remote bouncer whose certificate was never confirmed is confirmed first (trust
     /// on first use), as the network dialog does.
     /// </summary>
-    private async Task ConnectNetworkAsync(NetworkSession s)
+    private async Task<bool> ConnectNetworkAsync(NetworkSession s)
     {
         Sessions.Active = s.ServerBuffer;
+        if (!await EnsureNickAsync([s])) return false;
         var entry = s.Entry;
         if (entry.ViaBouncer && s.Via != "bnc local" && entry.BouncerHost.Length > 0
             && string.IsNullOrWhiteSpace(entry.BouncerFingerprint))
@@ -477,10 +515,11 @@ public partial class MainWindow : Window
             {
                 if (text.Length > 0) Say(s.ServerBuffer, text);
             });
-            if (!confirmed) return;
+            if (!confirmed) return false;
             await Sessions.UpdateNetworkAsync(s, copy);
         }
         await Sessions.ConnectAsync(s);
+        return true;
     }
 
     /// <summary>Removes <paramref name="s"/> and its saved settings and passwords, after the user confirms.</summary>
@@ -519,7 +558,47 @@ public partial class MainWindow : Window
         if (original?.UseLocalBouncer == true || edited.UseLocalBouncer) await RefreshLocalBouncerAsync(s.ServerBuffer);
 
         Sessions.Active = s.ServerBuffer;
+        if (!await EnsureNickAsync([s])) return;
         await Sessions.ConnectAsync(s);
+    }
+
+    // ---- nick prompt ----------------------------------------------------------
+
+    // One prompt at a time: a second connection asked for meanwhile waits for the same answer.
+    private Task<bool>? _nickPrompt;
+
+    /// <summary>Raised when the nick prompt opens (the checks answer it).</summary>
+    public event EventHandler<Views.NickPromptDialog>? NickPromptOpened;
+
+    /// <summary>
+    /// Every connection goes through here: when one of <paramref name="networks"/> (null: a <c>/connect</c> network)
+    /// uses the shared nick and the user never chose it, asks for it once ("elige tu nick") and saves it. False:
+    /// cancelled, do not connect.
+    /// </summary>
+    private Task<bool> EnsureNickAsync(IReadOnlyCollection<NetworkSession>? networks)
+    {
+        if (!_config.NickUnset || networks is not null && !networks.Any(n => n.UsesSharedNick)) return Task.FromResult(true);
+        if (_nickPrompt is null || _nickPrompt.IsCompleted) _nickPrompt = AskNickAsync();
+        return _nickPrompt;
+    }
+
+    private async Task<bool> AskNickAsync()
+    {
+        var dialog = new Views.NickPromptDialog(Views.NickPromptDialog.Suggestion());
+        var shown = dialog.ShowDialog<string?>(this);
+        NickPromptOpened?.Invoke(this, dialog);
+        if (await shown is not { } nick) return false;
+        _config.Nick = nick;
+        _save(_config);
+        return true;
+    }
+
+    /// <summary>The networks marked to connect at start, after the nick prompt when they need it.</summary>
+    private async Task ConnectAtStartAsync()
+    {
+        var auto = Sessions.Sessions.Where(x => x.Entry.AutoConnect).ToList();
+        if (auto.Count == 0 || !await EnsureNickAsync(auto)) return;
+        await Sessions.ConnectAutoAsync();
     }
 
     /// <summary>
@@ -533,16 +612,18 @@ public partial class MainWindow : Window
         try
         {
             var manager = new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, LocalBouncerManager.FindBinary() ?? "");
+            LocalBouncerRefresh result;
             await LocalBouncerManager.ConfigLock.WaitAsync();
             try
             {
-                await Task.Run(() => manager.Refresh(_config));
+                result = await Task.Run(() => manager.Refresh(_config));
             }
             finally
             {
                 LocalBouncerManager.ConfigLock.Release();
             }
             _save(_config);                            // keeps a generated local password
+            if (report is not null && result.Message(manager.LogPath) is { } text) Say(report, text);
         }
         catch (Exception ex)
         {

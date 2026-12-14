@@ -24,6 +24,17 @@ public class IrcIsupportTests
     }
 
     [Fact]
+    public void ChanTypes_DefaultThenAnnounced_ResetRestores()
+    {
+        var i = new IrcIsupport();
+        Assert.Equal("#&", i.ChanTypes);
+        i.Apply(["nova", "CHANTYPES=#", "are supported"]);
+        Assert.Equal("#", i.ChanTypes);
+        i.Reset();
+        Assert.Equal("#&", i.ChanTypes);
+    }
+
+    [Fact]
     public void Apply_ReadsPrefixChanmodesModesCasemapping()
     {
         var i = new IrcIsupport();

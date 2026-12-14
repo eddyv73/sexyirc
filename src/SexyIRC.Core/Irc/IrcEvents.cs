@@ -147,10 +147,51 @@ public sealed class ServerNoticeEventArgs(string text) : EventArgs
     public string Text { get; } = text;
 }
 
-public sealed class ConnectionStateEventArgs(ConnectionState state, string? detail = null) : EventArgs
+public sealed class ConnectionStateEventArgs(ConnectionState state, string? detail = null, Exception? error = null) : EventArgs
 {
     public ConnectionState State { get; } = state;
     public string? Detail { get; } = detail;
+    /// <summary>
+    /// What ended or prevented the connection, when known: a socket or TLS error (<see cref="TlsFailureException"/>,
+    /// <see cref="ConnectTimeoutException"/>…) or an <see cref="IrcRegistrationException"/>.
+    /// </summary>
+    public Exception? Error { get; } = error;
+}
+
+/// <summary>Something about the registration worth telling the user.</summary>
+public enum IrcProblem
+{
+    /// <summary>SASL credentials are set and the server answered 902/904-907.</summary>
+    SaslFailed,
+    /// <summary>SASL credentials are set but the server does not offer the <c>sasl</c> capability.</summary>
+    SaslNotOffered,
+}
+
+public sealed class IrcProblemEventArgs(IrcProblem kind, int? code, string? text) : EventArgs
+{
+    public IrcProblem Kind { get; } = kind;
+    /// <summary>The numeric that told it, when there was one.</summary>
+    public int? Code { get; } = code;
+    /// <summary>The server's own words, when there were any.</summary>
+    public string? Text { get; } = text;
+}
+
+public enum IrcRegistrationFailure
+{
+    /// <summary>No RPL_WELCOME within <see cref="IrcConnectionOptions.RegistrationTimeout"/>.</summary>
+    Timeout,
+    /// <summary>The server refused the nick as invalid (432): retrying with it cannot work.</summary>
+    ErroneousNick,
+    /// <summary>Nothing came from the server for too long (<see cref="IrcClient.Abort"/> by the app).</summary>
+    NoResponse,
+}
+
+/// <summary>The client ended the connection itself because the registration or the connection could not go on.</summary>
+public sealed class IrcRegistrationException(IrcRegistrationFailure failure, string message, string? nick = null) : Exception(message)
+{
+    public IrcRegistrationFailure Failure { get; } = failure;
+    /// <summary>The refused nick, for <see cref="IrcRegistrationFailure.ErroneousNick"/>.</summary>
+    public string? Nick { get; } = nick;
 }
 
 public enum ConnectionState

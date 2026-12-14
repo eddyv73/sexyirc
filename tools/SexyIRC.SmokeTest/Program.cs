@@ -5,7 +5,7 @@ using SexyIRC.Core.Irc;
 //
 // Usage: dotnet run [nick] [#channel] [seconds]
 
-string nick = args.Length > 0 ? args[0] : $"xcv2_{Random.Shared.Next(1000, 9999)}";
+string nick = args.Length > 0 ? args[0] : $"sirc_{Random.Shared.Next(1000, 9999)}";
 string channel = args.Length > 1 ? args[1] : "#sexyirc-test";
 int seconds = args.Length > 2 && int.TryParse(args[2], out var s) ? s : 20;
 

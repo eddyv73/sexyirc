@@ -39,6 +39,7 @@ public partial class BufferView : UserControl
     private ScrollViewer? _scroll;
     private bool _followEnd = true;
     private bool _refreshQueued;
+    private bool _hideJoinParts;
     private List<int> _matches = [];
     private int _match = -1;
     private BufferLine? _matchLine;
@@ -56,6 +57,8 @@ public partial class BufferView : UserControl
     {
         InitializeComponent();
         NicksKey.Text = UiText.NicksKey();
+        ToolTip.SetTip(NicksButton, $"Mostrar u ocultar la lista de nicks ({UiText.NicksKey()})");
+        Header.SizeChanged += OnHeaderSized;
         LinesList.ItemsSource = _rows;
         LinesList.TemplateApplied += (_, e) =>
         {
@@ -159,7 +162,55 @@ public partial class BufferView : UserControl
     {
         _info.Update(b.HistoryCount, b.HistorySince?.ToLocalTime());
         bool collapsed = b.HistoryCollapsed && !_historyShown.Contains(b);
-        return BufferRows.Build(b.Lines, b.HistoryCount, collapsed, _info);
+        IReadOnlyList<BufferLine> lines = _hideJoinParts && b.Kind == BufferKind.Channel ? JoinPartFilter.Apply(b.Lines) : b.Lines;
+        RefreshCount++;
+        return BufferRows.Build(lines, b.HistoryCount, collapsed, _info);
+    }
+
+    /// <summary>How many times the rows were built (a burst of lines is one rebuild).</summary>
+    public int RefreshCount { get; private set; }
+
+    /// <summary>"ocultar entradas y salidas": hides the joins, parts, quits and nick changes of the quiet (see <see cref="JoinPartFilter"/>).</summary>
+    public bool HideJoinParts
+    {
+        get => _hideJoinParts;
+        set
+        {
+            if (_hideJoinParts == value) return;
+            _hideJoinParts = value;
+            QueueRefresh();
+        }
+    }
+
+    /// <summary>Scrolls the lines one page up (<paramref name="direction"/> &lt; 0) or down; at the bottom they follow new lines again.</summary>
+    public void ScrollPage(int direction)
+    {
+        if (_scroll is null || direction == 0) return;
+        double page = Math.Max(DragScroll, _scroll.Viewport.Height - DragScroll);
+        double max = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
+        double y = Math.Clamp(_scroll.Offset.Y + Math.Sign(direction) * page, 0, max);
+        _scroll.Offset = _scroll.Offset.WithY(y);
+        _followEnd = y >= max - BottomSlack;
+    }
+
+    /// <summary>Jumps to the newest line and follows new lines again.</summary>
+    public void ScrollToBottom()
+    {
+        _followEnd = true;
+        ScrollToEnd();
+    }
+
+    /// <summary>True while the view follows the newest line (not scrolled up).</summary>
+    public bool FollowsEnd => _followEnd;
+
+    // Below this header width the buttons drop their key hints (they stay in the tooltips), so they are never cut.
+    private const double CompactHeaderWidth = 600;
+
+    private void OnHeaderSized(object? sender, SizeChangedEventArgs e)
+    {
+        bool full = e.NewSize.Width >= CompactHeaderWidth;
+        SearchKeyHint.IsVisible = full;
+        NicksKeyHint.IsVisible = full;
     }
 
     private void UpdateHeader()

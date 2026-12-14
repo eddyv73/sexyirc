@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using System.Security.Authentication;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using SexyIRC.Core.Irc;
@@ -10,9 +12,17 @@ namespace SexyIRC.App;
 /// </summary>
 public partial class FingerprintDialog : Window
 {
+    /// <summary>Where the user reads the bouncer's real fingerprint, to compare.</summary>
+    public const string WhereToCompare =
+        "en el bouncer: sexyirc-bouncer fingerprint (o journalctl -u sexyirc-bouncer | grep -i fingerprint)";
+
+    /// <summary>Appended to every "could not reach the bouncer" message.</summary>
+    public const string RunningHint = "¿está corriendo? systemctl status sexyirc-bouncer";
+
     public FingerprintDialog()
     {
         InitializeComponent();
+        WhereText.Text = WhereToCompare;
     }
 
     private FingerprintDialog(string host, string fingerprint) : this()
@@ -41,7 +51,7 @@ public partial class FingerprintDialog : Window
         }
         catch (Exception ex)
         {
-            report($"No se pudo contactar con el bouncer: {ex.Message}");
+            report(ProbeErrorText(ex, n.BouncerHost, n.BouncerPort));
             return false;
         }
 
@@ -50,6 +60,35 @@ public partial class FingerprintDialog : Window
             return false;
         n.BouncerFingerprint = fingerprint;
         return true;
+    }
+
+    /// <summary>
+    /// Why the bouncer at <paramref name="host"/>:<paramref name="port"/> could not be reached, in Spanish by cause
+    /// (unknown name, refused, no answer, TLS), with <see cref="RunningHint"/>.
+    /// </summary>
+    public static string ProbeErrorText(Exception ex, string host, int port)
+    {
+        string where = $"{host}:{port}";
+        var socket = Chain(ex).OfType<SocketException>().FirstOrDefault();
+        string cause = socket?.SocketErrorCode switch
+        {
+            SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain =>
+                $"no se encuentra {host}: revisa la dirección del bouncer",
+            SocketError.ConnectionRefused => $"{where} rechazó la conexión: revisa el puerto",
+            SocketError.TimedOut => $"{where} no responde",
+            SocketError.HostUnreachable or SocketError.NetworkUnreachable or SocketError.HostDown =>
+                $"no hay ruta hasta {host}",
+            _ when ex is OperationCanceledException or TimeoutException => $"{where} no responde",
+            _ when Chain(ex).Any(e => e is AuthenticationException or IOException) =>
+                $"falló el tls con {where}: ¿es el puerto del bouncer?",
+            _ => $"no se pudo contactar con el bouncer en {where}",
+        };
+        return $"{cause} · {RunningHint}";
+    }
+
+    private static IEnumerable<Exception> Chain(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException) yield return ex;
     }
 
     private void OnAcceptClick(object? sender, RoutedEventArgs e) => Close(true);

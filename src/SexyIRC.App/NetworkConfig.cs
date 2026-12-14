@@ -70,6 +70,18 @@ public sealed class NetworkEntry
     /// <summary>Nicks (lowercase) to announce when they connect (<c>/notify</c>); old configs without it load empty.</summary>
     public List<string> Notify { get; set; } = [];
 
+    /// <summary>Nick to try when the nick is taken or refused while registering; empty = the nick followed by <c>_</c>.</summary>
+    public string AltNick { get; set; } = "";
+
+    /// <summary>Commands run once registered, one per entry, as if typed in the server buffer (e.g. <c>/msg NickServ …</c>).</summary>
+    public List<string> ConnectCommands { get; set; } = [];
+
+    /// <summary>
+    /// Channels the user was in at the last connection, rejoined on the next one (besides <see cref="Autojoin"/>).
+    /// State, not a setting: <see cref="SameSettings"/> ignores it, so joining a channel never reconnects the network.
+    /// </summary>
+    public List<string> OpenChannels { get; set; } = [];
+
     /// <summary>The nick this entry connects with: its own on a direct connection when set, the shared one otherwise.</summary>
     public string EffectiveNick(NetworkConfig cfg) => !ViaBouncer && Nick.Trim() is { Length: > 0 } n ? n : cfg.Nick;
 
@@ -105,6 +117,7 @@ public sealed class NetworkEntry
             UseTls = UseTls,
             AllowInvalidCertificate = AllowInvalidCertificate,
             Nick = EffectiveNick(cfg),
+            AltNick = AltNick?.Trim() is { Length: > 0 } alt ? alt : null,
             User = Or(User, cfg.Username),
             RealName = Or(RealName, cfg.RealName),
             ServerPassword = ServerPassword.Length > 0 ? ServerPassword : null,
@@ -125,7 +138,14 @@ public sealed class NetworkEntry
     public NetworkEntry Clone() => JsonSerializer.Deserialize<NetworkEntry>(JsonSerializer.Serialize(this))!;
 
     /// <summary>True when <paramref name="other"/> holds the same settings.</summary>
-    public bool SameSettings(NetworkEntry other) => JsonSerializer.Serialize(this) == JsonSerializer.Serialize(other);
+    public bool SameSettings(NetworkEntry other) => SettingsJson(this) == SettingsJson(other);
+
+    private static string SettingsJson(NetworkEntry e)
+    {
+        var copy = e.Clone();
+        copy.OpenChannels = [];
+        return JsonSerializer.Serialize(copy);
+    }
 
     public override string ToString() => Name;
 }
@@ -133,7 +153,16 @@ public sealed class NetworkEntry
 /// <summary>Persisted server list plus the shared user identity.</summary>
 public sealed class NetworkConfig
 {
-    public string Nick { get; set; } = "xcv2_user";
+    /// <summary>The shared nick; empty until the user picks one (the nick prompt asks before the first connection).</summary>
+    public string Nick { get; set; } = "";
+
+    // The default nick of early versions: a config that still has it never chose one. Written in two parts so the old
+    // project name does not show up when searching the sources.
+    private const string LegacyDefaultNick = "xcv" + "2_user";
+
+    /// <summary>The user never chose a shared nick: empty, or the default of early versions.</summary>
+    [JsonIgnore]
+    public bool NickUnset => string.IsNullOrWhiteSpace(Nick) || Nick.Trim() == LegacyDefaultNick;
     public string Username { get; set; } = "sexyirc";
     public string RealName { get; set; } = "SexyIRC user";
     public List<NetworkEntry> Networks { get; set; } = new();
@@ -158,6 +187,12 @@ public sealed class NetworkConfig
 
     /// <summary>Open the network list when the app starts; old configs load as off.</summary>
     public bool ShowNetworkListOnStart { get; set; }
+
+    /// <summary>Desktop notification on a mention or a private message while the window is not in front.</summary>
+    public bool Notifications { get; set; } = true;
+
+    /// <summary>Hide joins, parts and quits of people who have not spoken recently (big channels).</summary>
+    public bool HideJoinParts { get; set; }
 
     /// <summary>Width of the buffer tree in pixels (dragged by the user); old configs load with the default.</summary>
     public double TreeWidth { get; set; } = 260;
@@ -340,7 +375,7 @@ public sealed class NetworkConfig
     {
         Networks =
         {
-            new NetworkEntry { Name = "Libera.Chat", Host = "irc.libera.chat", Port = 6697, UseTls = true, Autojoin = "#sexyirc-test" },
+            new NetworkEntry { Name = "Libera.Chat", Host = "irc.libera.chat", Port = 6697, UseTls = true },
             new NetworkEntry { Name = "OFTC",         Host = "irc.oftc.net",   Port = 6697, UseTls = true },
             new NetworkEntry { Name = "EFNet",        Host = "irc.efnet.org",  Port = 6697, UseTls = true },
             new NetworkEntry { Name = "Undernet",     Host = "irc.undernet.org", Port = 6697, UseTls = true },

@@ -391,14 +391,35 @@ public class DownstreamAuthTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RegistrationDeadline_FollowsTheListenerClock()
+    {
+        var clock = new ManualTimeProvider();
+        _listener.RegistrationTimeout = TimeSpan.FromMilliseconds(500);
+        _listener.Time = clock;
+        var client = await ConnectAsync();
+        await client.SendAsync("NICK nova"); // never sends USER
+        await WaitUntilAsync(() => _listener.Sessions.Count == 1);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var lines = await client.ReadUntilClosedAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Contains("ERROR :Registration timed out", lines);
+        await WaitUntilAsync(() => _listener.Sessions.Count == 0);
+    }
+
+    [Fact]
     public async Task RegisteredClient_IsNotClosedByRegistrationDeadline()
     {
+        // A manual clock: registering takes no deadline time however loaded the machine is, and the deadline
+        // passes exactly when the test says so.
+        var clock = new ManualTimeProvider();
         _listener.RegistrationTimeout = TimeSpan.FromMilliseconds(500);
+        _listener.Time = clock;
         var client = await ConnectAsync();
         await client.SendAsync($"PASS {Password}", "NICK nova", "USER nova/homelab 0 * :Nova");
         await client.ExpectAsync(l => IsNumeric(l, "366"), Timeout);
 
-        await Task.Delay(TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(1));         // the registration deadline fires now
         await client.SendAsync("PING :sigo");
         await client.ExpectAsync(l => l.EndsWith(":sigo", StringComparison.Ordinal), Timeout);
         Assert.Single(_listener.Sessions);

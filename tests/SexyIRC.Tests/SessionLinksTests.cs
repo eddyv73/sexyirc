@@ -1,3 +1,4 @@
+using SexyIRC.App.Presentation;
 using SexyIRC.Tests.Support;
 
 namespace SexyIRC.Tests;
@@ -41,7 +42,7 @@ public class SessionLinksTests
         h.Manager.Active = h.Buffer("#lobby");
         await h.Session.DisconnectAsync();
         h.Manager.OpenChannel(h.Session, "#dev");
-        Assert.Equal("No conectado.", h.Buffer("#lobby").Lines[^1].Text);
+        Assert.Equal(UiText.NotConnected, h.Buffer("#lobby").Lines[^1].Text);
     }
 
     [Theory]

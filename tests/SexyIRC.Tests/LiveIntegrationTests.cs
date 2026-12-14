@@ -74,7 +74,7 @@ public class LiveIntegrationTests : IAsyncLifetime
         _probe = new IrcClient(new IrcConnectionOptions
         {
             Host = Host, Port = IrcPort, UseTls = true, AllowInvalidCertificate = true,
-            Nick = "xcv2probe" + _tag, User = "xcv2probe", RealName = "sexyirc probe",
+            Nick = "sircprobe" + _tag, User = "sircprobe", RealName = "sexyirc probe",
             AutoJoinChannels = [Channel],
         });
         _probe.RawMessage += (_, e) =>

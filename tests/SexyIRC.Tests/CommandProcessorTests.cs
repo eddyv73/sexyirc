@@ -1,3 +1,4 @@
+using SexyIRC.App.Presentation;
 using SexyIRC.App;
 using SexyIRC.App.Model;
 using SexyIRC.Core.Irc;
@@ -100,7 +101,8 @@ public class CommandProcessorTests
         var dev = Chan(s, "#dev");
         p.Execute(dev, "/help");
         Assert.Equal(LineKind.System, dev.Lines.Last().Kind);
-        Assert.StartsWith("comandos: /join", dev.Lines.Last().Text);
+        Assert.StartsWith("otros:", dev.Lines.Last().Text);
+        Assert.Contains(dev.Lines, l => l.Text == CommandCatalog.FirstSteps);
     }
 
     [Fact]
@@ -257,8 +259,9 @@ public class CommandProcessorTests
     public async Task Execute_Command_WhenDisconnected_WritesNotConnected()
     {
         var (_, s, p) = await Setup(connect: false);
-        p.Execute(s.ServerBuffer, "/join #dev");
-        Assert.Contains("No conectado", s.ServerBuffer.Lines.Last().Text);
+        p.Execute(s.ServerBuffer, "/whois bob");
+        Assert.Equal(UiText.NotConnected, s.ServerBuffer.Lines.Last().Text);
+        Assert.Contains("doble clic en la red", UiText.NotConnected);
         Assert.Equal(LineKind.System, s.ServerBuffer.Lines.Last().Kind);
     }
 
@@ -275,7 +278,7 @@ public class CommandProcessorTests
 
         Assert.False(s.Entry.AutoConnect);
         Assert.Equal(SessionState.Disconnected, s.State);
-        Assert.DoesNotContain(s.ServerBuffer.Lines, l => l.Text == "No conectado.");
+        Assert.DoesNotContain(s.ServerBuffer.Lines, l => l.Text == UiText.NotConnected);
     }
 
     [Theory]

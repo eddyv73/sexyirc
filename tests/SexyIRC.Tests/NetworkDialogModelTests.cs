@@ -500,4 +500,138 @@ public class NetworkDialogModelTests
         m.ApplyPreset(NetworkPresets.All.Single(p => p.Name == "Libera.Chat"));
         Assert.False(m.AllowInvalidCertificate);
     }
+
+    [Fact]
+    public void AltNick_LoadsAppliesAndTrims()
+    {
+        var config = Config();
+        config.Networks[0].AltNick = "nova_";
+        var m = new NetworkDialogModel(config, config.Networks[0], localBouncerSupported: true);
+        Assert.Equal("nova_", m.AltNick);
+
+        m.AltNick = "  nova__ ";
+        Assert.Equal("nova__", m.Apply(new NetworkEntry()).AltNick);
+        m.AltNick = "";
+        Assert.Equal("", m.Apply(new NetworkEntry()).AltNick);
+    }
+
+    [Theory]
+    [InlineData("", "nova", "nova_")]
+    [InlineData("nova_oftc", "nova", "nova_oftc_")]
+    [InlineData(" ", "", "")]
+    public void AltNickPlaceholder_IsTheEffectiveNickAndUnderscore(string own, string shared, string expected)
+    {
+        var m = NewNetwork(Config());
+        (m.NetworkNick, m.Nick) = (own, shared);
+        Assert.Equal(expected, m.AltNickPlaceholder);
+    }
+
+    [Theory]
+    [InlineData("nova", "", "", null)]
+    [InlineData("nova", "", "nova_", null)]
+    [InlineData("no va", "", "", "nick: sin espacios")]
+    [InlineData("nova", "1nova", "", "nick de esta red: no puede empezar por un número ni por -")]
+    [InlineData("nova", "", "nóva", "nick alterno: el carácter «ó» no se permite")]
+    [InlineData("nova", "", "NOVA", NetworkDialogModel.AltNickSameError)]
+    [InlineData("nova", "oftc", "oftc", NetworkDialogModel.AltNickSameError)]
+    public void Validate_Nicks_UseIrcNickRules(string nick, string own, string alt, string? error)
+    {
+        var m = NewNetwork(Config());
+        (m.Nick, m.NetworkNick, m.AltNick) = (nick, own, alt);
+        var errors = m.Validate();
+        if (error is null) Assert.Empty(errors);
+        else Assert.Contains(errors, e => e.StartsWith(error, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(NetworkDialogTab.LocalBouncer)]
+    [InlineData(NetworkDialogTab.RemoteBouncer)]
+    public void Validate_OwnNicks_IgnoredOnBouncerTabs(NetworkDialogTab tab)
+    {
+        var m = NewNetwork(Config());
+        (m.BouncerHost, m.BouncerPort, m.BouncerUser, m.BouncerPassword) = ("pi.lan", "6697", "nova", "pw");
+        m.Tab = tab;
+        (m.NetworkNick, m.AltNick) = ("1bad", "bad nick");
+        Assert.Empty(m.Validate());
+    }
+
+    [Fact]
+    public void ConnectCommands_TrimmedWithoutEmptyLines_AndLoadedBack()
+    {
+        var config = Config();
+        var m = NewNetwork(config);
+        m.ConnectCommands = "  /msg NickServ IDENTIFY x \r\n\n   \n/mode nova +x\n";
+        Assert.Empty(m.Validate());
+
+        var entry = m.Apply(new NetworkEntry());
+        Assert.Equal(["/msg NickServ IDENTIFY x", "/mode nova +x"], entry.ConnectCommands);
+
+        config.Networks.Add(entry);
+        var again = new NetworkDialogModel(config, entry, localBouncerSupported: true);
+        Assert.Equal("/msg NickServ IDENTIFY x\n/mode nova +x", again.ConnectCommands);
+    }
+
+    [Theory]
+    [InlineData(NetworkDialogTab.Direct)]
+    [InlineData(NetworkDialogTab.LocalBouncer)]
+    [InlineData(NetworkDialogTab.RemoteBouncer)]
+    public void ConnectCommands_EachLineMustBeACommand_OnEveryTab(NetworkDialogTab tab)
+    {
+        var m = NewNetwork(Config());
+        (m.BouncerHost, m.BouncerPort, m.BouncerUser, m.BouncerPassword) = ("pi.lan", "6697", "nova", "pw");
+        m.Tab = tab;
+        m.ConnectCommands = "/join #a\n\nmsg NickServ hola";
+        Assert.Contains(NetworkDialogModel.ConnectCommandError(2), m.Validate());
+    }
+
+    [Theory]
+    [InlineData("#lobby #priv:clave", true)]
+    [InlineData("#a,&local +modeless !safe", true)]
+    [InlineData("", true)]
+    [InlineData("#lobby priv", false)]
+    public void Validate_Autojoin_ItemsAreChannels(string autojoin, bool valid)
+    {
+        var m = NewNetwork(Config());
+        m.Autojoin = autojoin;
+        var errors = m.Validate();
+        if (valid) Assert.Empty(errors);
+        else Assert.Equal([NetworkDialogModel.AutojoinError("priv")], errors);
+    }
+
+    [Fact]
+    public void Validate_Autojoin_IgnoredOnTheRemoteTab()
+    {
+        var m = NewNetwork(Config());
+        (m.BouncerHost, m.BouncerPort, m.BouncerUser, m.BouncerPassword) = ("pi.lan", "6697", "nova", "pw");
+        m.Tab = NetworkDialogTab.RemoteBouncer;
+        m.Autojoin = "lobby";
+        Assert.Empty(m.Validate());
+    }
+
+    [Fact]
+    public void ForgetFingerprint_ClearsItOnSave_SoItIsConfirmedAgain()
+    {
+        var config = Config();
+        var entry = config.Networks[0];
+        (entry.ViaBouncer, entry.BouncerHost, entry.BouncerPort) = (true, "pi.example.lan", 6697);
+        (entry.BouncerUser, entry.BouncerPassword, entry.BouncerFingerprint) = ("nova/homelab", "pw", "AA:BB");
+
+        var m = new NetworkDialogModel(config, entry, localBouncerSupported: true);
+        Assert.True(m.CanForgetFingerprint);
+        Assert.False(m.NeedsFingerprint);
+
+        m.ForgetFingerprint();
+        Assert.False(m.CanForgetFingerprint);
+        Assert.True(m.NeedsFingerprint);
+        Assert.Equal("AA:BB", entry.BouncerFingerprint);                 // untouched until saved
+        Assert.Equal("", m.Apply(entry.Clone()).BouncerFingerprint);
+    }
+
+    [Fact]
+    public void ForgetFingerprint_NothingPinned_CannotForget()
+    {
+        var m = NewNetwork(Config());
+        m.Tab = NetworkDialogTab.RemoteBouncer;
+        Assert.False(m.CanForgetFingerprint);
+    }
 }

@@ -4,10 +4,11 @@ using SexyIRC.Core.Bouncer;
 
 namespace SexyIRC.Bouncer;
 
-internal enum CliVerb { Run, HashPassword, Help }
+internal enum CliVerb { Run, HashPassword, Help, Init, Fingerprint }
 
 /// <param name="IsDefaultConfig">No <c>--config</c> was given: <see cref="ConfigPath"/> is the default path.</param>
-internal sealed record CliCommand(CliVerb Verb, string ConfigPath, bool IsDefaultConfig = false);
+/// <param name="Init">The flags of <c>init</c> (null for the other commands).</param>
+internal sealed record CliCommand(CliVerb Verb, string ConfigPath, bool IsDefaultConfig = false, InitOptions? Init = null);
 
 internal sealed class CliUsageException(string message) : Exception(message);
 
@@ -34,7 +35,7 @@ internal sealed record CliConsole(TextReader In, TextWriter Out, TextWriter Erro
 }
 
 /// <summary>
-/// <c>sexyirc-bouncer [run] [--config &lt;path&gt;]</c> and <c>sexyirc-bouncer hash-password</c>.
+/// <c>sexyirc-bouncer [run] [--config &lt;path&gt;]</c>, <c>init</c>, <c>fingerprint</c> and <c>hash-password</c>.
 /// Exit codes: 0 ok, 1 runtime failure, 2 bad usage or bad configuration.
 /// </summary>
 internal static class BouncerCli
@@ -43,10 +44,15 @@ internal static class BouncerCli
 
     internal const string Usage = """
         Usage:
-          sexyirc-bouncer [run] [--config <path>]   run the bouncer (default config: ~/.config/sexyirc-bouncer/bouncer.json)
-          sexyirc-bouncer hash-password             read a password from stdin and print its hash for "passwordHash"
-          sexyirc-bouncer --help                    show this help
-        """;
+          sexyirc-bouncer init [options] [--config <path>]   create the config step by step (asks what is missing)
+          sexyirc-bouncer [run] [--config <path>]            run the bouncer (SIGHUP reloads the config)
+          sexyirc-bouncer fingerprint [--config <path>]      print the SHA-256 fingerprint of the bouncer's certificate
+          sexyirc-bouncer hash-password                      read a password from stdin and print its hash for "passwordHash"
+          sexyirc-bouncer --help                             show this help
+
+        Default config: ~/.config/sexyirc-bouncer/bouncer.json (certificate, history and state live next to it).
+
+        """ + "\n" + InitOptions.Flags;
 
     /// <summary>The folder holding the default config folder: <c>~/.config</c>.</summary>
     internal static string DefaultConfigBase => Path.Combine(
@@ -70,31 +76,35 @@ internal static class BouncerCli
                 "run" => CliVerb.Run,
                 "hash-password" => CliVerb.HashPassword,
                 "help" => CliVerb.Help,
+                "init" => CliVerb.Init,
+                "fingerprint" => CliVerb.Fingerprint,
                 _ => throw new CliUsageException($"Unknown command: {args[0]}"),
             };
             i = 1;
         }
 
+        bool takesConfig = verb is CliVerb.Run or CliVerb.Init or CliVerb.Fingerprint;
+        var init = verb == CliVerb.Init ? new InitOptions() : null;
         for (; i < args.Length; i++)
         {
             string a = args[i];
             if (a is "-h" or "--help") return new CliCommand(CliVerb.Help, defaultPath, config is null);
-            if (verb == CliVerb.Run && a == "--config")
+            if (takesConfig && a == "--config")
             {
                 if (++i >= args.Length) throw new CliUsageException("--config needs a path.");
                 config = args[i];
             }
-            else if (verb == CliVerb.Run && a.StartsWith("--config=", StringComparison.Ordinal))
+            else if (takesConfig && a.StartsWith("--config=", StringComparison.Ordinal))
             {
                 config = a["--config=".Length..];
             }
-            else
+            else if (init is null || !InitOptions.TryParse(args, ref i, ref init))
             {
                 throw new CliUsageException($"Unexpected argument: {a}");
             }
         }
         if (config is { Length: 0 }) throw new CliUsageException("--config needs a path.");
-        return new CliCommand(verb, config ?? defaultPath, config is null);
+        return new CliCommand(verb, config ?? defaultPath, config is null, init);
     }
 
     /// <summary>
@@ -127,6 +137,10 @@ internal static class BouncerCli
                 return 0;
             case CliVerb.HashPassword:
                 return HashPassword(console);
+            case CliVerb.Init:
+                return BouncerInit.Init(cmd.ConfigPath, cmd.Init ?? new InitOptions(), console);
+            case CliVerb.Fingerprint:
+                return BouncerInit.Fingerprint(cmd.ConfigPath, console);
             default:
                 return await RunBouncerAsync(cmd.ConfigPath, console, shutdown, reload ?? new ReloadSignal()).ConfigureAwait(false);
         }
@@ -134,7 +148,7 @@ internal static class BouncerCli
 
     private static int HashPassword(CliConsole console)
     {
-        string? password = console.InputIsTerminal ? ReadPasswordFromTerminal(console.Error) : console.In.ReadLine();
+        string? password = console.InputIsTerminal ? ReadPasswordFromTerminal(console.Error, "Password: ") : console.In.ReadLine();
         if (string.IsNullOrEmpty(password))
         {
             console.Error.WriteLine("sexyirc-bouncer: password must not be empty.");
@@ -144,10 +158,10 @@ internal static class BouncerCli
         return 0;
     }
 
-    /// <summary>Reads a line from the terminal without echoing it.</summary>
-    private static string? ReadPasswordFromTerminal(TextWriter prompt)
+    /// <summary>Reads a line from the terminal without echoing it, after writing <paramref name="text"/>.</summary>
+    internal static string ReadPasswordFromTerminal(TextWriter prompt, string text)
     {
-        prompt.Write("Password: ");
+        prompt.Write(text);
         var sb = new StringBuilder();
         while (true)
         {

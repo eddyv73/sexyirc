@@ -65,6 +65,7 @@ public sealed class DownstreamSession : IAsyncDisposable
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly TimeSpan _registrationTimeout;
+    private readonly TimeProvider _time;
     private CancellationToken _registrationToken;
     private SslStream? _ssl;
     private int _disposed;
@@ -96,9 +97,11 @@ public sealed class DownstreamSession : IAsyncDisposable
 
     /// <param name="config">The configuration at accept time; networks are looked up live in <paramref name="relay"/>.</param>
     internal DownstreamSession(TcpClient tcp, BouncerConfig config, X509Certificate2 certificate,
-        HistoryStore history, BouncerState state, DownstreamListener relay, TimeSpan? registrationTimeout = null)
+        HistoryStore history, BouncerState state, DownstreamListener relay, TimeSpan? registrationTimeout = null,
+        TimeProvider? time = null)
     {
         _registrationTimeout = registrationTimeout ?? DownstreamListener.DefaultRegistrationTimeout;
+        _time = time ?? TimeProvider.System;
         _tcp = tcp;
         _config = config;
         _certificate = certificate;
@@ -139,8 +142,9 @@ public sealed class DownstreamSession : IAsyncDisposable
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _cts.Token);
         var token = linked.Token;
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(_registrationTimeout);
+        // The deadline runs on the listener's clock (a manual one in tests).
+        using var timer = new CancellationTokenSource(_registrationTimeout, _time);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timer.Token);
         _registrationToken = deadline.Token;
 
         SslStream ssl;
@@ -724,13 +728,25 @@ public sealed class DownstreamSession : IAsyncDisposable
         _ = Task.Run(() => DisposeAsync().AsTask());
     }
 
+    /// <summary>
+    /// Text of the NOTICE a client gets when it attaches while the network is down, with the last upstream error
+    /// when there is one (flattened to one line).
+    /// </summary>
+    internal static string UpstreamDownNotice(string network, string? lastError)
+    {
+        string notice = $"[bouncer] {network} desconectada, reconectando…";
+        if (string.IsNullOrWhiteSpace(lastError)) return notice;
+        string reason = string.Join(' ', lastError.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return $"{notice} (último error: {reason})";
+    }
+
     /// <summary>Replays missed history, then writes queued live lines until the session ends.</summary>
     private async Task DeliverAsync(UpstreamSession upstream)
     {
         try
         {
             if (!upstream.IsRegistered)
-                await WriteRawAsync($":{_serverName} NOTICE {_nick} :[bouncer] {upstream.NetworkName} desconectada, reconectando…")
+                await WriteRawAsync($":{_serverName} NOTICE {_nick} :{UpstreamDownNotice(upstream.NetworkName, upstream.LastError)}")
                     .ConfigureAwait(false);
 
             // A count per line: identical lines in the same millisecond are distinct messages, so each

@@ -24,30 +24,33 @@
     </UserControl.Styles>
 
     <DockPanel>
-        <!-- #lobby │ topic …  +nt  /buscar Ctrl+F  nicks ⌘⇧M/Alt+M -->
-        <Border DockPanel.Dock="Top" Height="40" Padding="18,0"
+        <!-- #lobby │ topic …  +nt  /buscar Ctrl+F  nicks ⌘⇧M/Alt+M
+             Docked in order of priority: the buttons keep their size, the name comes next (trimmed past MaxWidth),
+             then the modes; the topic takes what is left and is the first to be trimmed. A narrow header hides the
+             key hints of the buttons (OnHeaderSized). -->
+        <Border x:Name="Header" DockPanel.Dock="Top" Height="40" Padding="18,0"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="Auto,14,Auto,14,*,14,Auto,14,Auto,14,Auto" VerticalAlignment="Center">
-                <TextBlock x:Name="TitleText" Grid.Column="0" FontWeight="SemiBold" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TextStrongBrush}"/>
-                <TextBlock Grid.Column="2" Text="│" VerticalAlignment="Center" Foreground="{DynamicResource DecorBrush}"/>
-                <TextBlock x:Name="TopicText" Grid.Column="4" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource TopicBrush}"/>
-                <TextBlock x:Name="ModesText" Grid.Column="6" FontSize="11" VerticalAlignment="Center"
-                           Foreground="{DynamicResource MutedBrush}"/>
-                <Button x:Name="SearchButton" Grid.Column="8" Classes="tbtn" ToolTip.Tip="Buscar en el buffer">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="/buscar" VerticalAlignment="Center"/>
-                        <Border Classes="kbd"><TextBlock Text="Ctrl+F"/></Border>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="NicksButton" Grid.Column="10" Classes="tbtn" ToolTip.Tip="Mostrar u ocultar la lista de nicks">
+            <DockPanel VerticalAlignment="Center" LastChildFill="True">
+                <Button x:Name="NicksButton" DockPanel.Dock="Right" Margin="10,0,0,0" Classes="tbtn">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <TextBlock Text="nicks" VerticalAlignment="Center"/>
-                        <Border Classes="kbd"><TextBlock x:Name="NicksKey"/></Border>
+                        <Border x:Name="NicksKeyHint" Classes="kbd"><TextBlock x:Name="NicksKey"/></Border>
                     </StackPanel>
                 </Button>
-            </Grid>
+                <Button x:Name="SearchButton" DockPanel.Dock="Right" Margin="14,0,0,0" Classes="tbtn" ToolTip.Tip="Buscar en el buffer (Ctrl+F)">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="/buscar" VerticalAlignment="Center"/>
+                        <Border x:Name="SearchKeyHint" Classes="kbd"><TextBlock Text="Ctrl+F"/></Border>
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="TitleText" DockPanel.Dock="Left" MaxWidth="220" FontWeight="SemiBold" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextStrongBrush}"/>
+                <TextBlock DockPanel.Dock="Left" Margin="14,0" Text="│" VerticalAlignment="Center" Foreground="{DynamicResource DecorBrush}"/>
+                <TextBlock x:Name="ModesText" DockPanel.Dock="Right" Margin="14,0,0,0" FontSize="11" VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedBrush}"/>
+                <TextBlock x:Name="TopicText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TopicBrush}"/>
+            </DockPanel>
         </Border>
 
         <v:SearchBar x:Name="Search" DockPanel.Dock="Top"/>

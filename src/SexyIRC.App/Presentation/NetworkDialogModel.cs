@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using SexyIRC.Core.Irc;
 
 namespace SexyIRC.App.Presentation;
 
@@ -26,11 +27,27 @@ public sealed class NetworkDialogModel
     public const string ProxyLoginError = "la contraseña del proxy necesita usuario";
     public const string ProxyLoginLengthError = "usuario y contraseña del proxy: máximo 255 bytes";
     public const string NickError = "Indica tu nick.";
+    public const string AltNickSameError = "nick alterno: igual que el nick";
+
+    /// <summary>Hint for <see cref="Autojoin"/>: channels, each with an optional key.</summary>
+    public const string AutojoinHint = "#canal o #canal:clave, separados por espacios";
+
+    /// <summary>A nick field that <see cref="IrcNick.Problem"/> refuses: "nick alterno: sin espacios".</summary>
+    public static string NickProblemError(string field, string problem) => $"{field}: {problem}";
+
+    /// <summary>An <see cref="Autojoin"/> item that is not a channel.</summary>
+    public static string AutojoinError(string item) => $"autojoin: «{item}» no es un canal ({AutojoinHint})";
+
+    /// <summary>A line of <see cref="ConnectCommands"/> (1-based, counting only non-empty lines) that is not a command.</summary>
+    public static string ConnectCommandError(int line) => $"al conectar: la orden {line} debe empezar por /";
+
+    private const string ChannelPrefixes = "#&+!";
 
     private readonly NetworkConfig _config;
     private readonly NetworkEntry? _existing;
     private readonly string[] _extraNames;
     private NetworkDialogTab _tab;
+    private bool _fingerprintForgotten;
 
     /// <param name="config">The app config: its other networks' names must not be reused; identity comes from it.</param>
     /// <param name="existing">The network being edited (null for a new one); it is only read.</param>
@@ -67,6 +84,8 @@ public sealed class NetworkDialogModel
         NetworkNick = e.Nick;
         NetworkUser = e.User;
         NetworkRealName = e.RealName;
+        AltNick = e.AltNick;
+        ConnectCommands = string.Join('\n', e.ConnectCommands);
         Nick = config.Nick;
         Username = config.Username;
         RealName = config.RealName;
@@ -138,6 +157,23 @@ public sealed class NetworkDialogModel
     public string NetworkUser { get; set; }
     public string NetworkRealName { get; set; }
 
+    /// <summary>This network's nick when the nick is taken (direct connections); optional, empty = the nick and <c>_</c>.</summary>
+    public string AltNick { get; set; }
+
+    /// <summary>What <see cref="AltNick"/> falls back to, shown as its placeholder: this network's nick (or the shared one) and <c>_</c>.</summary>
+    public string AltNickPlaceholder => AltNickPlaceholderFor(NetworkNick, Nick);
+
+    /// <summary><see cref="AltNickPlaceholder"/> from the two nick fields as typed.</summary>
+    public static string AltNickPlaceholderFor(string? networkNick, string? nick) =>
+        (networkNick?.Trim() is { Length: > 0 } own ? own : nick?.Trim() ?? "") is { Length: > 0 } n ? n + "_" : "";
+
+    /// <summary>Commands run once connected, one per line as typed (every mode: through a bouncer they reach the network).</summary>
+    public string ConnectCommands { get; set; }
+
+    /// <summary>The non-empty lines of <see cref="ConnectCommands"/>, trimmed.</summary>
+    public IReadOnlyList<string> ConnectCommandLines =>
+        ConnectCommands.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
     /// <summary>The shared identity (every network without its own).</summary>
     public string Nick { get; set; }
     public string Username { get; set; }
@@ -151,8 +187,18 @@ public sealed class NetworkDialogModel
         _existing is { } e
         && string.Equals(BouncerHost.Trim(), e.BouncerHost, StringComparison.OrdinalIgnoreCase)
         && ParsePort(BouncerPort) == e.BouncerPort
+            && !_fingerprintForgotten
             ? e.BouncerFingerprint
             : "";
+
+    /// <summary>Whether there is a pinned fingerprint that <see cref="ForgetFingerprint"/> can drop.</summary>
+    public bool CanForgetFingerprint => BouncerFingerprint.Length > 0;
+
+    /// <summary>
+    /// Drops the pinned fingerprint: <see cref="Apply"/> writes it empty, so the certificate is confirmed again (first
+    /// use) before connecting. The edited network itself is untouched until saved.
+    /// </summary>
+    public void ForgetFingerprint() => _fingerprintForgotten = true;
 
     /// <summary>Remote bouncer chosen and its certificate not confirmed yet: trust on first use comes before connecting.</summary>
     public bool NeedsFingerprint => Tab == NetworkDialogTab.RemoteBouncer && string.IsNullOrWhiteSpace(BouncerFingerprint);
@@ -179,6 +225,12 @@ public sealed class NetworkDialogModel
         {
             if (Host.Trim().Length == 0) errors.Add(EmptyHostError);
             if (ParsePort(Port) is null) errors.Add(PortError);
+            foreach (string item in AutojoinItems(Autojoin))
+                if (!ChannelPrefixes.Contains(item[0]))
+                {
+                    errors.Add(AutojoinError(item));
+                    break;
+                }
             if (UseSasl && (SaslAccount.Trim().Length == 0 || SaslPassword.Length == 0)) errors.Add(SaslError);
             if (Tab == NetworkDialogTab.Direct && UseProxy)
             {
@@ -192,7 +244,29 @@ public sealed class NetworkDialogModel
             }
         }
 
-        if (Nick.Trim().Length == 0) errors.Add(NickError);
+        var lines = ConnectCommandLines;
+        for (int i = 0; i < lines.Count; i++)
+            if (!lines[i].StartsWith('/'))
+            {
+                errors.Add(ConnectCommandError(i + 1));
+                break;
+            }
+
+        string nick = Nick.Trim();
+        if (nick.Length == 0) errors.Add(NickError);
+        else if (IrcNick.Problem(nick) is { } problem) errors.Add(NickProblemError("nick", problem));
+        if (Tab == NetworkDialogTab.Direct)
+        {
+            // This network's own nicks are only used (and shown) on a direct connection.
+            string own = NetworkNick.Trim();
+            if (own.Length > 0 && IrcNick.Problem(own) is { } ownProblem)
+                errors.Add(NickProblemError("nick de esta red", ownProblem));
+            string alt = AltNick.Trim();
+            if (alt.Length > 0 && IrcNick.Problem(alt) is { } altProblem)
+                errors.Add(NickProblemError("nick alterno", altProblem));
+            else if (alt.Length > 0 && string.Equals(alt, own.Length > 0 ? own : nick, StringComparison.OrdinalIgnoreCase))
+                errors.Add(AltNickSameError);
+        }
         return errors;
     }
 
@@ -227,6 +301,8 @@ public sealed class NetworkDialogModel
         entry.Nick = NetworkNick.Trim();
         entry.User = NetworkUser.Trim();
         entry.RealName = NetworkRealName.Trim();
+        entry.AltNick = AltNick.Trim();
+        entry.ConnectCommands = [.. ConnectCommandLines];
         entry.ViaBouncer = Tab == NetworkDialogTab.RemoteBouncer;
         entry.UseLocalBouncer = Tab == NetworkDialogTab.LocalBouncer;
         return entry;
@@ -249,6 +325,10 @@ public sealed class NetworkDialogModel
             config.LocalBouncer.Enabled = true;
         }
     }
+
+    /// <summary>The channels of an autojoin text, split as the connection does (spaces or commas).</summary>
+    private static string[] AutojoinItems(string text) =>
+        text.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static string Keep(string value, string fallback) => value.Trim() is { Length: > 0 } v ? v : fallback;
 

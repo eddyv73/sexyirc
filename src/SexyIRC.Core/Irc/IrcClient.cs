@@ -34,6 +34,15 @@ public sealed class IrcClient : IAsyncDisposable
     // nick -> host from the last nick!user@host prefix seen; read from the UI thread, hence concurrent.
     private readonly ConcurrentDictionary<string, string> _hosts = new(StringComparer.OrdinalIgnoreCase);
 
+    // Registration and liveness.
+    private readonly object _timerLock = new();
+    private ITimer? _registrationTimer;
+    private volatile Exception? _abortError;
+    private long _lastReceivedTicks;
+    private bool _triedAltNick;
+    private int _learnedNickLen;
+    private bool _saslReported;
+
     public IrcClient(IrcConnectionOptions options) : this(options, TimeProvider.System) { }
 
     private IrcClient(IrcConnectionOptions options, TimeProvider time)
@@ -72,6 +81,18 @@ public sealed class IrcClient : IAsyncDisposable
     /// <summary>Host last seen for <paramref name="nick"/> in a nick!user@host prefix, or null.</summary>
     public string? HostOf(string nick) => _hosts.GetValueOrDefault(nick);
 
+    /// <summary>
+    /// The nick the server said was taken (433) while registering on this connection; null when the first one was
+    /// accepted. <see cref="Nick"/> is then the fallback (<see cref="IrcConnectionOptions.AltNick"/> or nick_).
+    /// </summary>
+    public string? RejectedNick { get; private set; }
+
+    /// <summary>Text of the last ERROR line from the server on this connection (e.g. "Invalid credentials").</summary>
+    public string? LastServerError { get; private set; }
+
+    /// <summary>When the last line arrived from the server (or the registration began).</summary>
+    public DateTimeOffset LastReceived => new(Interlocked.Read(ref _lastReceivedTicks), TimeSpan.Zero);
+
     /// <summary>Round trip of the last answered <see cref="SendLagPing"/>; null until one is answered on this connection.</summary>
     public TimeSpan? Lag { get; private set; }
 
@@ -97,6 +118,8 @@ public sealed class IrcClient : IAsyncDisposable
     /// <summary>305/306 for ourselves and AWAY lines (away-notify) for others.</summary>
     public event EventHandler<AwayEventArgs>? AwayChanged;
     public event EventHandler<ServerNoticeEventArgs>? ServerNotice;
+    /// <summary>Something about the registration the user should know (SASL failed or not offered).</summary>
+    public event EventHandler<IrcProblemEventArgs>? Problem;
     public event EventHandler? LagChanged;
     /// <summary>Raised after each 005 line has been applied to <see cref="Isupport"/>.</summary>
     public event EventHandler? IsupportChanged;
@@ -130,7 +153,7 @@ public sealed class IrcClient : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            SetState(ConnectionState.Failed, ex.Message);
+            SetState(ConnectionState.Failed, ex.Message, ex);
             return;
         }
 
@@ -151,8 +174,64 @@ public sealed class IrcClient : IAsyncDisposable
         ServerName = null;
         SetLag(null);
         Nick = _options.Nick;
+        RejectedNick = null;
+        LastServerError = null;
+        _triedAltNick = false;
+        _learnedNickLen = 0;
+        _saslReported = false;
+        _abortError = null;
+        Interlocked.Exchange(ref _lastReceivedTicks, _time.GetUtcNow().UtcTicks);
         SetState(ConnectionState.Registering);
+        StartRegistrationTimer();
         Register();
+    }
+
+    private void StartRegistrationTimer()
+    {
+        var limit = _options.RegistrationTimeout;
+        if (limit <= TimeSpan.Zero || limit == Timeout.InfiniteTimeSpan) return;
+        lock (_timerLock)
+        {
+            _registrationTimer?.Dispose();
+            ITimer? timer = null;
+            timer = _time.CreateTimer(_ =>
+            {
+                lock (_timerLock)
+                {
+                    if (!ReferenceEquals(timer, _registrationTimer)) return;
+                    _registrationTimer = null;
+                }
+                timer?.Dispose();
+                if (State == ConnectionState.Registering)
+                    Abort(new IrcRegistrationException(IrcRegistrationFailure.Timeout,
+                        $"No welcome from the server within {limit.TotalSeconds:0} s."));
+            }, null, limit, Timeout.InfiniteTimeSpan);
+            _registrationTimer = timer;
+        }
+    }
+
+    private void StopRegistrationTimer()
+    {
+        lock (_timerLock)
+        {
+            _registrationTimer?.Dispose();
+            _registrationTimer = null;
+        }
+    }
+
+    /// <summary>
+    /// Ends this connection as a drop: <see cref="StateChanged"/> reports Disconnected with <paramref name="error"/>
+    /// (its message as the detail), as when the socket closes. For a dead connection or a registration that cannot go on.
+    /// </summary>
+    public void Abort(Exception error)
+    {
+        if (State is ConnectionState.Disconnected or ConnectionState.Failed) return;
+        _abortError = error;
+        StopRegistrationTimer();
+        if (_connection is { } conn)
+            _ = Task.Run(conn.DisconnectAsync);         // its read loop ends: OnDisconnected reports the error
+        else
+            OnDisconnected(this, error.Message);
     }
 
     private bool UseSasl => !string.IsNullOrEmpty(_options.SaslAccount) && _options.SaslPassword is not null;
@@ -171,7 +250,10 @@ public sealed class IrcClient : IAsyncDisposable
 
     private void OnDisconnected(object? sender, string? reason)
     {
-        SetState(ConnectionState.Disconnected, reason);
+        StopRegistrationTimer();
+        if (State is ConnectionState.Disconnected or ConnectionState.Failed) return;
+        var error = _abortError ?? _connection?.Error;
+        SetState(ConnectionState.Disconnected, _abortError?.Message ?? reason, error);
     }
 
     /// <summary>Test seam: behaves as if the socket closed with <paramref name="reason"/>.</summary>
@@ -250,6 +332,7 @@ public sealed class IrcClient : IAsyncDisposable
     private void OnRawMessage(object? sender, RawMessageEventArgs e)
     {
         var m = e.Message;
+        Interlocked.Exchange(ref _lastReceivedTicks, _time.GetUtcNow().UtcTicks);
         RawMessage?.Invoke(this, e);
         TrackHost(m);
 
@@ -273,7 +356,10 @@ public sealed class IrcClient : IAsyncDisposable
             case "CAP": HandleCap(m); break;
             case "BATCH": HandleBatch(m); break;
             case "AUTHENTICATE": HandleAuthenticate(m); break;
-            case "ERROR": ServerNotice?.Invoke(this, new ServerNoticeEventArgs(m.GetParam(0) ?? "ERROR")); break;
+            case "ERROR":
+                LastServerError = m.GetParam(0) ?? "ERROR";
+                ServerNotice?.Invoke(this, new ServerNoticeEventArgs(LastServerError));
+                break;
             default:
                 if (m.IsNumeric) HandleNumeric(m);
                 break;
@@ -290,8 +376,14 @@ public sealed class IrcClient : IAsyncDisposable
                 // The welcome's target is our nick as the server knows it (it may differ from the one we
                 // asked for, e.g. through a bouncer whose upstream nick is different).
                 if (m.GetParam(0) is { Length: > 0 } me && me != "*") Nick = me;
+                StopRegistrationTimer();
+                if (UseSasl && !_saslReported && !_enabledCaps.Contains("sasl"))
+                    ReportProblem(IrcProblem.SaslNotOffered, null, null);
+                if (m.Parameters.Count > 1 && m.Parameters[^1] is { Length: > 0 } welcome)
+                    ServerNotice?.Invoke(this, new ServerNoticeEventArgs(welcome));
+                // Autojoin before the state change, so it goes out ahead of what the app sends on Registered.
+                foreach (string line in IrcJoin.Lines(IrcJoin.ParseAll(_options.AutoJoinChannels))) Send(line);
                 SetState(ConnectionState.Registered);
-                foreach (var ch in _options.AutoJoinChannels) Join(ch);
                 break;
             case "005": // ISUPPORT
                 _isupportLines.Add(m);
@@ -335,12 +427,25 @@ public sealed class IrcClient : IAsyncDisposable
                 break;
             case "329": case "333": // channel creation time / topic setter: not shown
                 break;
-            case "433" when State != ConnectionState.Registered: // ERR_NICKNAMEINUSE during registration — append underscore and retry
-                Nick += "_";
+            case "433" when State != ConnectionState.Registered: // ERR_NICKNAMEINUSE during registration: the alternative, else nick_
+                {
+                    string taken = m.GetParam(1) is { Length: > 0 } t ? t : Nick;
+                    RejectedNick ??= taken;
+                    // A server that cuts long nicks answers with the cut one: that is its NICKLEN.
+                    if (taken.Length < Nick.Length && Nick.StartsWith(taken, StringComparison.OrdinalIgnoreCase))
+                        _learnedNickLen = taken.Length;
+                    Nick = NextNick();
+                }
                 Send($"NICK {Nick}");
                 break;
+            case "432" when State != ConnectionState.Registered: // ERR_ERRONEUSNICKNAME during registration: retrying cannot fix it
+                Abort(new IrcRegistrationException(IrcRegistrationFailure.ErroneousNick,
+                    m.Parameters.Count > 2 ? m.Parameters[^1] : "Erroneous nickname", m.GetParam(1) ?? Nick));
+                break;
+            case "004": // RPL_MYINFO: server name, version and mode letters, nothing a person reads
+                break;
             case "375": case "372": case "376": // MOTD start/line/end
-            case "002": case "003": case "004":
+            case "002": case "003":
                 ServerNotice?.Invoke(this, new ServerNoticeEventArgs(m.Parameters.Count > 0 ? m.Parameters[^1] : ""));
                 if (m.Command == "376") RaiseReady();
                 break;
@@ -352,7 +457,8 @@ public sealed class IrcClient : IAsyncDisposable
                 EndCapNegotiation();
                 break;
             case "902": case "904": case "905": case "906": case "907": // SASL failure
-                ServerNotice?.Invoke(this, new ServerNoticeEventArgs("SASL authentication failed."));
+                ReportProblem(IrcProblem.SaslFailed, int.Parse(m.Command, CultureInfo.InvariantCulture),
+                    m.Parameters.Count > 1 ? m.Parameters[^1] : null);
                 EndCapNegotiation();
                 break;
             default:
@@ -362,6 +468,36 @@ public sealed class IrcClient : IAsyncDisposable
     }
 
     private bool _readyRaised;
+
+    private void ReportProblem(IrcProblem kind, int? code, string? text)
+    {
+        _saslReported = true;
+        Problem?.Invoke(this, new IrcProblemEventArgs(kind, code, text));
+    }
+
+    // The nick after a 433: the alternative once, then "_" appended (within NICKLEN when the server told it).
+    private string NextNick()
+    {
+        if (!_triedAltNick && _options.AltNick?.Trim() is { Length: > 0 } alt
+            && !string.Equals(alt, Nick, StringComparison.OrdinalIgnoreCase))
+        {
+            _triedAltNick = true;
+            return alt;
+        }
+        _triedAltNick = true;
+        int max = _isupport.NickLength > 0 ? _isupport.NickLength : _learnedNickLen;
+        string next = Nick + "_";
+        if (max <= 0 || next.Length <= max) return next;
+        // At the limit: the last characters become "_", "1", "2"… (so the nick still changes).
+        string stem = Nick[..Math.Min(Nick.Length, max - 1)];
+        if (stem + "_" != Nick) return stem + "_";
+        for (int i = 1; i < 10; i++)
+        {
+            string candidate = stem + i.ToString(CultureInfo.InvariantCulture);
+            if (candidate != Nick) return candidate;
+        }
+        return stem + "_";
+    }
 
     private void RaiseReady()
     {
@@ -384,7 +520,11 @@ public sealed class IrcClient : IAsyncDisposable
                 foreach (string cap in SplitCaps(caps))
                     _availableCaps.Add(CapName(cap));
                 if (!more && _capNegotiating)
+                {
+                    if (UseSasl && !_availableCaps.Contains("sasl") && !_saslReported)
+                        ReportProblem(IrcProblem.SaslNotOffered, null, null);
                     RequestCaps();
+                }
                 break;
             case "ACK":
                 bool saslAcked = false;
@@ -678,14 +818,15 @@ public sealed class IrcClient : IAsyncDisposable
         }
     }
 
-    private void SetState(ConnectionState state, string? detail = null)
+    private void SetState(ConnectionState state, string? detail = null, Exception? error = null)
     {
         State = state;
-        StateChanged?.Invoke(this, new ConnectionStateEventArgs(state, detail));
+        StateChanged?.Invoke(this, new ConnectionStateEventArgs(state, detail, error));
     }
 
     public async ValueTask DisposeAsync()
     {
+        StopRegistrationTimer();
         if (_connection is not null)
             await _connection.DisposeAsync().ConfigureAwait(false);
     }

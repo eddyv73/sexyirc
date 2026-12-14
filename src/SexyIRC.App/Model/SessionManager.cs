@@ -29,6 +29,8 @@ public sealed class SessionManager : INotifyPropertyChanged, IDisposable
     private readonly IAlertSound? _sound;
     private readonly DccOptions _dcc;
     private readonly AlertPolicy _alerts;
+    // Desktop notifications follow the alert rules with their own rate limit.
+    private readonly AlertPolicy _notices;
     private readonly ITimer _lagTimer;
     private Buffer? _active;
     // A channel asked for with OpenChannel that we were not in: its buffer comes to the front when it is created,
@@ -48,6 +50,7 @@ public sealed class SessionManager : INotifyPropertyChanged, IDisposable
         _sound = sound;
         _dcc = dcc ?? DccOptions.Default;
         _alerts = new AlertPolicy(_time);
+        _notices = new AlertPolicy(_time);
         foreach (var entry in config.Networks)
             Sessions.Add(NewSession(entry));
         if (config.LoadNotice is { } notice && Sessions.Count > 0)
@@ -61,7 +64,15 @@ public sealed class SessionManager : INotifyPropertyChanged, IDisposable
     /// <summary>Whether the app window has focus; an open buffer rings only while it does not.</summary>
     public Func<bool> WindowFocused { get; set; } = () => true;
 
+    /// <summary>
+    /// Shows desktop notifications for mentions and private messages while the window is not focused (when
+    /// <see cref="NetworkConfig.Notifications"/>); null: none (tests inject a fake).
+    /// </summary>
+    public IDesktopNotifier? Notifier { get; set; }
+
     internal TimeProvider Time => _time;
+
+    internal NetworkConfig Config => _config;
 
     /// <summary>The user's scripts, when they are loaded.</summary>
     public ScriptHost? Scripts { get; set; }
@@ -102,12 +113,78 @@ public sealed class SessionManager : INotifyPropertyChanged, IDisposable
         await s.ConnectAsync();
     }
 
-    /// <summary>Disconnects <paramref name="s"/> and stops connecting it at start.</summary>
+    /// <summary>Disconnects <paramref name="s"/> and stops connecting it at start; its server buffer says how to come back.</summary>
     public async Task DisconnectAsync(NetworkSession s, string? reason = null)
     {
         s.Entry.AutoConnect = false;
         _save(_config);
         await s.DisconnectAsync(reason);
+        // Posted like the session's own "Desconectado.", so it comes right after it.
+        _uiPost(() =>
+        {
+            if (Sessions.Contains(s)) ServerLine(s, Presentation.UiText.Disconnected);
+        });
+    }
+
+    /// <summary>
+    /// Shows <see cref="Presentation.UiText.ConnectHint"/> in the server buffer of every network that is down and has
+    /// nothing to show yet (the first start: the default networks do not connect by themselves). Never logged.
+    /// </summary>
+    public void ShowConnectHints()
+    {
+        foreach (var s in Sessions)
+            if (s.ServerBuffer.Lines.Count == 0 && s.State == SessionState.Disconnected && !s.Entry.AutoConnect)
+                s.ServerBuffer.Add(new BufferLine(_time.GetUtcNow(), LineKind.System, "", Presentation.UiText.ConnectHint,
+                    IsSelf: false, IsHistory: false, IsMention: false, NoLog: true));
+    }
+
+    /// <summary>
+    /// Saves the nick <paramref name="s"/> has now as the user's nick: the network's own nick when it uses one,
+    /// the shared one otherwise; says so in the server buffer.
+    /// </summary>
+    public bool SaveNick(NetworkSession s)
+    {
+        if (!Sessions.Contains(s) || s.State != SessionState.Connected) return false;
+        string nick = s.Nick;
+        if (s.UsesSharedNick)
+        {
+            _config.Nick = nick;
+            ServerLine(s, $"nick guardado: {nick} (todas las redes)");
+        }
+        else
+        {
+            s.Entry.Nick = nick;
+            ServerLine(s, $"nick guardado: {nick} (solo {s.Entry.Name})");
+        }
+        _save(_config);
+        return true;
+    }
+
+    /// <summary>
+    /// Opens <paramref name="channel"/> on <paramref name="s"/> as <see cref="OpenChannel"/> does once the network is
+    /// connected (now, when it already is). Given up when the user disconnects it, or by calling the returned action.
+    /// </summary>
+    public Action JoinWhenConnected(NetworkSession s, string channel, string? key = null)
+    {
+        if (s.State == SessionState.Connected)
+        {
+            OpenChannel(s, channel, key);
+            return () => { };
+        }
+        PropertyChangedEventHandler? handler = null;
+        void Stop() => s.PropertyChanged -= handler;
+        handler = (_, e) =>
+        {
+            if (e.PropertyName is not (nameof(NetworkSession.State) or nameof(NetworkSession.OffersDisconnect))) return;
+            if (s.State == SessionState.Connected)
+            {
+                Stop();
+                OpenChannel(s, channel, key);
+            }
+            else if (s.State is SessionState.Disconnected or SessionState.Failed && !s.OffersDisconnect) Stop();   // given up
+        };
+        s.PropertyChanged += handler;
+        return Stop;
     }
 
     /// <summary>Adds <paramref name="entry"/> to the config (if it is not there yet), saves it and returns its new session.</summary>
@@ -234,18 +311,18 @@ public sealed class SessionManager : INotifyPropertyChanged, IDisposable
     /// <summary>
     /// Activates the channel <paramref name="channel"/> of <paramref name="s"/> (joining it again when we are out of
     /// it); one we never joined is joined and its new buffer comes to the front when it arrives. Not connected: says
-    /// "No conectado." in the active buffer. A JOIN refused by the server, or not answered within 30 s, brings nothing
+    /// <see cref="Presentation.UiText.NotConnected"/> in the active buffer. A JOIN refused by the server, or not answered within 30 s, brings nothing
     /// to the front later.
     /// </summary>
-    public void OpenChannel(NetworkSession s, string channel)
+    public void OpenChannel(NetworkSession s, string channel, string? key = null)
     {
         var b = s.FindBuffer(channel) is { Kind: BufferKind.Channel } found ? found : null;
         if (b is not null) Active = b;
         if (b is { IsJoined: true }) return;
-        if (!s.SendRaw($"JOIN {channel}"))
+        if (!s.SendRaw(key is { Length: > 0 } ? $"JOIN {channel} {key}" : $"JOIN {channel}"))
         {
             if (Active is { } a)
-                a.Add(new BufferLine(_time.GetUtcNow(), LineKind.System, "", "No conectado.", IsSelf: false, IsHistory: false, IsMention: false));
+                a.Add(new BufferLine(_time.GetUtcNow(), LineKind.System, "", Presentation.UiText.NotConnected, IsSelf: false, IsHistory: false, IsMention: false));
             return;
         }
         _activateOnJoin = b is null ? (s, channel, _time.GetUtcNow() + ActivateOnJoinTimeout) : null;
@@ -361,7 +438,10 @@ public sealed class SessionManager : INotifyPropertyChanged, IDisposable
     {
         // Lines loaded from the log (FromLog) and system lines are never written back.
         if (Logs(b) && ChatLog.ShouldLog(l)) _log!.Append(b.Network, b.Name, l);
-        if (_sound is not null && _alerts.ShouldAlert(b, l, WindowFocused(), _config.Sound)) _sound.Play();
+        bool focused = WindowFocused();
+        if (_sound is not null && _alerts.ShouldAlert(b, l, focused, _config.Sound)) _sound.Play();
+        if (Notifier is { } notifier && _notices.ShouldAlert(b, l, focused, _config.Notifications && !focused))
+            notifier.Notify(DesktopNotice.Title(b), DesktopNotice.Body(b, l));
     }
 
     private void SendLagPings()

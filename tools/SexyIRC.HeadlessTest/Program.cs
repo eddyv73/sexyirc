@@ -33,6 +33,11 @@ try
         ReadmeAssets.Render(screenshots, frames);
         return;
     }
+    if (args is ["--journey", var journeyDir])
+    {
+        Journey.Run(journeyDir);
+        return;
+    }
 
     var demo = Demo.Build(phase1Events: true);
     var launched = new List<Uri>();
@@ -108,6 +113,8 @@ try
 
     HalloyFirstStart(shot);
     LocalLogCheck();
+    ComfortChecks(window, demo);
+    NickPromptCheck(shot);
 
     Console.WriteLine("OK");
 }
@@ -1012,6 +1019,25 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     Pump();
     Check(direct.NetworkNickBox.Watermark == "nova_", "placeholder follows the shared nick");
     direct.NickBox.Text = "nova";
+    Pump();
+    Check(direct.AltNickBox.IsEffectivelyVisible && direct.AltNickBox.Watermark == "nova_", $"direct: alt nick, nick_ as placeholder ({direct.AltNickBox.Watermark})");
+    direct.NetworkNickBox.Text = "nova_lib";
+    Pump();
+    Check(direct.AltNickBox.Watermark == "nova_lib_", "alt nick placeholder follows this network's nick");
+    direct.NetworkNickBox.Text = "";
+    Check(direct.AutojoinBox.Watermark == NetworkDialogModel.AutojoinHint, "autojoin hint");
+    Check(direct.ConnectCommandsBox.IsEffectivelyVisible && direct.ConnectCommandsBox.AcceptsReturn, "direct: commands on connect");
+    direct.AltNickBox.Text = "nova bis";
+    Click(direct.SaveButton);
+    Pump(() => direct.ErrorText.Text?.StartsWith("nick alterno", StringComparison.Ordinal) == true);
+    Check(direct.ErrorText.Text == "nick alterno: sin espacios", $"bad alt nick refused ({direct.ErrorText.Text})");
+    direct.AltNickBox.Text = "nova_";
+    direct.ConnectCommandsBox.Text = "msg NickServ IDENTIFY x";
+    Click(direct.SaveButton);
+    Pump(() => direct.ErrorText.Text == NetworkDialogModel.ConnectCommandError(1));
+    Check(direct.ErrorText.Text == NetworkDialogModel.ConnectCommandError(1), $"command without / refused ({direct.ErrorText.Text})");
+    direct.ConnectCommandsBox.Text = "/msg NickServ IDENTIFY …\n/mode nova +x";
+    direct.AutojoinBox.Text = "#avalonia #priv:clave";
     Check(direct.ProxyPanel.IsVisible && !direct.ProxyHostRow.IsEnabled, "direct: proxy panel, fields off until checked");
     direct.ProxyCheck.IsChecked = true;
     direct.ProxyHostBox.Text = "";
@@ -1023,6 +1049,9 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     direct.ProxyCheck.IsChecked = false;
     Pump();
     Save(direct, "dialog-direct.png");
+    Check(direct.Bounds.Height <= 760, $"direct tab fits ({direct.Bounds.Height})");
+    direct.FieldsScroll.ScrollToEnd();
+    Save(direct, "dialog-direct-end.png");
     direct.Close();
 
     var local = new NetworkDialog(config, config.Networks[1], running);
@@ -1032,6 +1061,7 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     Check(local.LocalStatusText.Text == "corriendo en 127.0.0.1:6698" && local.StopLocalButton.IsEnabled, $"local status ({local.LocalStatusText.Text})");
     Check(!local.ServerPasswordRow.IsVisible && !local.NetworkIdentityPanel.IsVisible, "local: no server password or own identity");
     Check(!local.ProxyPanel.IsVisible, "local: no proxy panel");
+    Check(local.ConnectCommandsBox.IsEffectivelyVisible && !local.AltNickBox.IsEffectivelyVisible, "local: commands on connect, no own alt nick");
     Save(local, "dialog-local.png");
     local.Close();
 
@@ -1042,12 +1072,20 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     Check(!remote.ServerPasswordRow.IsVisible && !remote.NetworkIdentityPanel.IsVisible, "remote: no server password or own identity");
     Check(!remote.ProxyPanel.IsVisible, "remote: no proxy panel");
     Check(remote.FingerprintText.Text!.StartsWith("3F:A2", StringComparison.Ordinal), "pinned fingerprint shown");
+    Check(remote.ConnectCommandsBox.IsEffectivelyVisible, "remote: commands on connect");
+    Check(remote.ForgetFingerprintButton.IsEffectivelyVisible && remote.ForgetFingerprintButton.IsEnabled, "[olvidar huella] with a pinned fingerprint");
+    Save(remote, "dialog-remote.png");
+    Click(remote.ForgetFingerprintButton);
+    Pump();
+    Check(remote.FingerprintText.Text!.StartsWith("sin confirmar", StringComparison.Ordinal) && !remote.ForgetFingerprintButton.IsEnabled
+          && remote.Model.NeedsFingerprint && config.Networks[2].BouncerFingerprint.StartsWith("3F:A2", StringComparison.Ordinal),
+        "[olvidar huella]: confirmed again on save, the network untouched until then");
     remote.BouncerHostBox.Text = "otra.casa.lan";
     Pump();
     Check(remote.FingerprintText.Text!.StartsWith("sin confirmar", StringComparison.Ordinal), "another bouncer needs a new confirmation");
     remote.BouncerHostBox.Text = "pi.example.lan";
     Pump();
-    Save(remote, "dialog-remote.png");
+    Check(!remote.ForgetFingerprintButton.IsEnabled, "[olvidar huella] off without a fingerprint");
     remote.Close();
 
     // A new network: switching tabs, a duplicate name is refused, then a valid one closes with the entry.
@@ -1067,9 +1105,12 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     added.NickBox.Text = "nova2";
     added.NetworkNickBox.Text = "nova_oftc";
     added.ServerPasswordBox.Text = "pw";
+    added.AltNickBox.Text = "nova_oftc_";
+    added.ConnectCommandsBox.Text = " /msg NickServ IDENTIFY x \n\n";
     Click(added.SaveButton);
     Pump(() => result.IsCompleted);
-    Check(result.IsCompleted && result.Result is { Name: "OFTC", Host: "irc.oftc.net", ViaBouncer: false, UseLocalBouncer: false, Nick: "nova_oftc", ServerPassword: "pw" }, "saved entry");
+    Check(result.IsCompleted && result.Result is { Name: "OFTC", Host: "irc.oftc.net", ViaBouncer: false, UseLocalBouncer: false, Nick: "nova_oftc", ServerPassword: "pw", AltNick: "nova_oftc_" }
+          && result.Result.ConnectCommands is ["/msg NickServ IDENTIFY x"], "saved entry");
     Check(config.Nick == "nova2" && config.Networks.Count == 3, "identity written, networks left to the caller");
     Check(added.PresetBox.IsEffectivelyVisible, "add dialog offers known networks");
     var presetResult = new NetworkDialog(config, null, running);
@@ -1102,6 +1143,18 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     editing.Close();
     var fingerprint = new FingerprintDialog();
     Check(fingerprint.AcceptButton.Classes.Contains("tbtn"), "terminal fingerprint dialog");
+    Check(fingerprint.WhereText.Text == FingerprintDialog.WhereToCompare, "fingerprint dialog says where to compare");
+    if (shot is not null)
+    {
+        fingerprint.MessageText.Text = "Huella del bouncer en pi.example.lan:";
+        fingerprint.FingerprintText.Text = string.Join(':', Enumerable.Range(0, 32).Select(i => (i * 37 % 256).ToString("X2")));
+        fingerprint.Show();
+        Pump();
+        string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(shot))!, "dialog-fingerprint.png");
+        (fingerprint.CaptureRenderedFrame() ?? throw new InvalidOperationException("no frame rendered")).Save(path);
+        Console.WriteLine($"OK: frame saved to {path}");
+        fingerprint.Close();
+    }
     Console.WriteLine("OK: network dialog built in its three tabs; validation and save; fingerprint dialog built.");
 }
 
@@ -1190,6 +1243,213 @@ static void LocalLogCheck()
     {
         try { Directory.Delete(dir, recursive: true); } catch { }
     }
+}
+
+// Comfort while chatting: ↑/↓ history, Tab completion of /commands, #channels and recent speakers, PageUp/PageDown and
+// Ctrl+End, a long paste that asks first, hidden joins/parts (one rebuild for a netsplit) and the header at the minimum size.
+static void ComfortChecks(MainWindow window, Demo demo)
+{
+    var sessions = demo.Sessions;
+    var homelab = sessions.Sessions[0];
+    string me = homelab.Nick;
+    var prompt = window.Prompt.Input;
+    void Pump()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+    }
+    void Key1(Key key, RawInputModifiers mods = RawInputModifiers.None)
+    {
+        window.KeyPress(key, mods, PhysicalKey.None, null);
+        window.KeyRelease(key, mods, PhysicalKey.None, null);
+        Pump();
+    }
+    void Send(string text)
+    {
+        prompt.Text = text;
+        prompt.CaretIndex = text.Length;
+        Key1(Key.Enter);
+    }
+
+    demo.Homelab($":{me}!u@h JOIN #comodo");
+    demo.Homelab($":srv 353 {me} = #comodo :{me} @zed +bea bob");
+    demo.Homelab($":srv 366 {me} #comodo :End of /NAMES list.");
+    var comodo = homelab.Buffers.First(b => b.Name == "#comodo");
+    sessions.Active = comodo;
+    window.Prompt.FocusInput();
+    Pump();
+
+    // ↑/↓: the sent lines of this buffer, back to the unsent draft.
+    Send("hola uno");
+    Send("hola dos");
+    prompt.Text = "borrador";
+    Key1(Key.Up);
+    Check(window.Prompt.InputText == "hola dos", $"↑ recalls the last line ({window.Prompt.InputText})");
+    Key1(Key.Up);
+    Check(window.Prompt.InputText == "hola uno", $"↑↑ recalls the one before ({window.Prompt.InputText})");
+    Key1(Key.Down);
+    Key1(Key.Down);
+    Check(window.Prompt.InputText == "borrador", $"↓ past the newest gives the draft back ({window.Prompt.InputText})");
+    Check(window.Prompt.HistoryOf(comodo).SequenceEqual(["hola uno", "hola dos"]), "history kept per buffer");
+
+    // Tab: /commands, #channels, and the latest speaker before the higher-ranked nick.
+    window.Prompt.SetInput("/hel");
+    Key1(Key.Tab);
+    Check(window.Prompt.InputText == "/help ", $"Tab completes a command ({window.Prompt.InputText})");
+    window.Prompt.SetInput("ven a #com");
+    Key1(Key.Tab);
+    Check(window.Prompt.InputText == "ven a #comodo ", $"Tab completes a channel ({window.Prompt.InputText})");
+    demo.Homelab(":bob!u@h PRIVMSG #comodo :alguien?");
+    window.Prompt.SetInput("b");
+    Key1(Key.Tab);
+    Check(window.Prompt.InputText == "bob: ", $"Tab offers the latest speaker first ({window.Prompt.InputText})");
+    Key1(Key.Tab);
+    Check(window.Prompt.InputText == "bea: ", $"then the others by rank ({window.Prompt.InputText})");
+    window.Prompt.SetInput("");
+
+    // PageUp/PageDown scroll a page; Ctrl+End (⌘End on macOS) goes back to the newest line.
+    for (int i = 0; i < 120; i++) demo.Homelab($":zed!u@h PRIVMSG #comodo :línea {i}");
+    Pump();
+    Check(window.View.FollowsEnd, "the view follows the end");
+    Key1(Key.PageUp);
+    Check(!window.View.FollowsEnd, "PageUp scrolls up");
+    Key1(Key.PageDown);
+    Key1(Key.PageUp);
+    Key1(Key.End, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+    Check(window.View.FollowsEnd, "Ctrl+End jumps to the newest line");
+
+    // A paste of 7 lines asks first: refused sends nothing; accepted goes out paced.
+    var clipboard = Avalonia.Controls.TopLevel.GetTopLevel(window)!.Clipboard!;
+    var asked = new List<string>();
+    bool answer = false;
+    window.Prompt.Confirm = (message, confirm) => { asked.Add($"{message} [{confirm}]"); return Task.FromResult(answer); };
+    clipboard.SetTextAsync(string.Join("\n", Enumerable.Range(1, 7).Select(i => $"pegado {i}"))).GetAwaiter().GetResult();
+    int sentBefore = demo.HomelabSent.Count;
+    window.Prompt.Input.Paste();
+    var deadline = DateTime.UtcNow.AddSeconds(5);
+    while (asked.Count == 0 && DateTime.UtcNow < deadline) { Pump(); Thread.Sleep(10); }
+    Pump();
+    Check(asked.SequenceEqual(["¿enviar 7 líneas en #comodo? [enviar]"]), $"long paste asks ({string.Join("|", asked)})");
+    Check(demo.HomelabSent.Count == sentBefore, "refused paste sends nothing");
+    answer = true;
+    window.Prompt.Input.Paste();
+    deadline = DateTime.UtcNow.AddSeconds(5);
+    while (asked.Count < 2 && DateTime.UtcNow < deadline) { Pump(); Thread.Sleep(10); }
+    Pump();
+    // The paste queue keeps its pace (the earlier paste's timer may still be running): one line per interval.
+    demo.AdvanceTimers(PasteQueue.Interval * 9);
+    var pasted = demo.HomelabSent.Where(l => l.StartsWith("PRIVMSG #comodo :pegado", StringComparison.Ordinal)).ToList();
+    Check(pasted.SequenceEqual(Enumerable.Range(1, 7).Select(i => $"PRIVMSG #comodo :pegado {i}")), $"accepted paste: all lines sent in order ({pasted.Count})");
+
+    // "ocultar entradas y salidas": a netsplit of quiet people is one rebuild and shows none of its lines.
+    window.View.HideJoinParts = true;
+    Pump();
+    int rebuilds = window.View.RefreshCount;
+    for (int i = 0; i < 300; i++) demo.Homelab($":quiet{i}!u@split.example JOIN #comodo");
+    for (int i = 0; i < 300; i++) demo.Homelab($":quiet{i}!u@split.example QUIT :*.net *.split");
+    demo.Homelab(":zed!u@h QUIT :adiós");
+    Pump();
+    Check(window.View.RefreshCount - rebuilds == 1, $"rows rebuilt once for a filtered netsplit ({window.View.RefreshCount - rebuilds})");
+    var shown = ((System.Collections.IEnumerable)window.View.LinesList.ItemsSource!).Cast<BufferRow>().OfType<LineRow>().ToList();
+    Check(!shown.Any(r => r.Line.Nick.StartsWith("quiet", StringComparison.Ordinal)), "quiet people's joins and quits hidden");
+    Check(shown[^1].Line is { Kind: LineKind.Quit, Nick: "zed" }, "a recent speaker's quit still shows");
+    Check(comodo.Lines.Count(l => l.Nick.StartsWith("quiet", StringComparison.Ordinal)) == 600, "the buffer keeps every line");
+    window.View.HideJoinParts = false;
+    Pump();
+
+    // The minimum window: the header buttons keep their full size, inside the header, without overlapping.
+    double w = window.Width, h = window.Height;
+    window.Width = window.MinWidth;
+    window.Height = window.MinHeight;
+    comodo.Topic = "un tema muy largo que no cabe de ninguna manera en la cabecera de una ventana pequeña";
+    demo.Homelab($":{me}!u@h PART #comodo");
+    Pump();
+    var view = window.View;
+    Avalonia.Rect In(Avalonia.Controls.Control c) => new(c.TranslatePoint(default, view.Header) ?? default, c.Bounds.Size);
+    var search = In(view.SearchButton);
+    var nicks = In(view.NicksButton);
+    var modes = In(view.ModesText);
+    var topic = In(view.TopicText);
+    var title = In(view.TitleText);
+    double right = view.Header.Bounds.Width - view.Header.Padding.Right;
+    Check(nicks.Right <= right + 0.5 && search.Right <= nicks.Left && modes.Right <= search.Left + 0.5,
+        $"header buttons inside and apart (modes {modes}, search {search}, nicks {nicks}, width {view.Header.Bounds.Width})");
+    // DesiredSize includes the margin.
+    bool Whole(Avalonia.Controls.Control c, Avalonia.Rect r) => c.DesiredSize.Width - c.Margin.Left - c.Margin.Right <= r.Width + 0.5;
+    Check(Whole(view.SearchButton, search) && Whole(view.NicksButton, nicks), $"header buttons not cut ({view.SearchButton.DesiredSize} in {search}, {view.NicksButton.DesiredSize} in {nicks}, hints {view.SearchKeyHint.IsVisible})");
+    Check(title.Right <= topic.Left && (topic.Width == 0 || topic.Right <= modes.Left + 0.5), $"title and topic before the modes (title {title}, topic {topic})");
+    Check(view.ModesText.Text == "(fuera del canal)", "out-of-channel mark in the header");
+    window.Width = w;
+    window.Height = h;
+    Pump();
+    Console.WriteLine("OK: comfort checks (history, completion, paging, paste confirm, hidden joins, header).");
+}
+
+// First start: the server buffers say how to connect; connecting without a nick asks for one ("elige tu nick"), which
+// is validated with IrcNick; cancelling it does not connect. Fake clients only: nothing reaches the network.
+static void NickPromptCheck(string? shot)
+{
+    void Pump()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+    }
+    var config = NetworkConfig.Defaults();
+    var clients = new List<IrcClient>();
+    var sessions = new SessionManager(config, o => { var c = new IrcClient(o, _ => { }, TimeProvider.System); clients.Add(c); return c; },
+        a => a(), save: _ => { });
+    var window = new MainWindow(sessions, config, save: _ => { });
+    window.Show();
+    Pump();
+    var libera = sessions.Sessions[0];
+    Check(libera.ServerBuffer.Lines.Count == 1 && libera.ServerBuffer.Lines[0].Text == UiText.ConnectHint, "connect hint in the first server buffer");
+    Check(config.NickUnset, "no nick at first start");
+
+    NickPromptDialog? prompt = null;
+    window.NickPromptOpened += (_, d) => prompt = d;
+    sessions.Active = libera.ServerBuffer;
+    window.Prompt.SetInput("/join linux");
+    Press(window, Key.Enter);
+    Pump();
+    Check(prompt is not null && prompt.IsVisible, "/join on a network that is down asks for the nick");
+    Check(prompt!.HeaderText.Text == "elige tu nick" && prompt.HintText.Text!.Contains("⋯ → editar", StringComparison.Ordinal),
+        "nick prompt texts");
+    prompt.NickBox.Text = "pe pe";
+    Check(!prompt.TryAccept() && prompt.ErrorText.IsVisible && prompt.ErrorText.Text == "sin espacios" && !prompt.HintText.IsVisible,
+        "invalid nick: the reason replaces the hint");
+    prompt.NickBox.Text = "pepe";
+    Pump();
+    Check(!prompt.ErrorText.IsVisible && prompt.HintText.IsVisible, "typing clears the reason");
+    if (shot is not null)
+    {
+        Pump();
+        string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(shot))!, "nick-prompt.png");
+        (prompt.CaptureRenderedFrame() ?? throw new InvalidOperationException("no frame rendered")).Save(path);
+        Console.WriteLine($"OK: frame saved to {path}");
+    }
+    prompt.CancelButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+    Pump();
+    Check(clients.Count == 0 && libera.State == SessionState.Disconnected && config.NickUnset, "cancel: no connection, no nick");
+
+    // /reconnect goes through the same prompt (as every way of connecting); accepting saves the nick and connects.
+    prompt = null;
+    window.Prompt.SetInput("/reconnect");
+    Press(window, Key.Enter);
+    Pump();
+    Check(prompt is not null, "/reconnect asks for the nick too");
+    prompt!.NickBox.Text = "pepe";
+    Check(prompt.TryAccept(), "valid nick accepted");
+    Pump();
+    Check(config.Nick == "pepe" && clients.Count == 1, "the nick is saved and the network connects");
+    window.Close();
+    Pump();
+    Console.WriteLine("OK: connect hint; nick prompt validates, cancels and saves.");
 }
 
 static void Check(bool condition, string what)

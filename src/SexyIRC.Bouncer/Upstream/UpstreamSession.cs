@@ -50,6 +50,13 @@ public sealed class UpstreamSession : IAsyncDisposable
     public bool IsRegistered => _client?.State == ConnectionState.Registered;
 
     /// <summary>
+    /// Why the last connection attempt ended (the server's <c>ERROR</c> text, else the socket or TLS error);
+    /// null before the first attempt ended or when no reason is known.
+    /// </summary>
+    public string? LastError => _lastError;
+    private volatile string? _lastError;
+
+    /// <summary>
     /// Every upstream line after RPL_WELCOME (001), already carrying a <c>time</c> tag and stored in history
     /// where applicable. Not raised for PING, CAP, AUTHENTICATE, registration lines before 001, or lines the
     /// history rejected as duplicates. Raised on the connection's read thread.
@@ -94,14 +101,27 @@ public sealed class UpstreamSession : IAsyncDisposable
             _ownModeRequests.Clear();   // the previous attempt's read thread is done: its client was disposed
             _own329For = null;
             var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            string? serverError = null;   // ERROR text of this attempt: more telling than "connection closed"
             client.StateChanged += (_, e) =>
             {
-                if (e.State == ConnectionState.Registered) Volatile.Write(ref _attempt, 0);
-                else if (e.State is ConnectionState.Disconnected or ConnectionState.Failed) ended.TrySetResult();
+                if (e.State == ConnectionState.Registered)
+                {
+                    Volatile.Write(ref _attempt, 0);
+                    _lastError = null;
+                }
+                else if (e.State is ConnectionState.Disconnected or ConnectionState.Failed)
+                {
+                    string? reason = Volatile.Read(ref serverError)
+                                     ?? (string.IsNullOrWhiteSpace(e.Detail) ? null : e.Detail.Trim());
+                    if (reason is not null) _lastError = reason;
+                    ended.TrySetResult();
+                }
             };
             client.RawMessage += (_, e) =>
             {
                 Interlocked.Exchange(ref _lastLineTicks, _time.GetUtcNow().UtcTicks);
+                if (e.Message.Command == "ERROR" && e.Message.GetParam(0) is { Length: > 0 } error)
+                    Volatile.Write(ref serverError, error.Trim());
                 OnUpstreamLine(client, e.Message);
             };
             _client = client;
@@ -127,6 +147,8 @@ public sealed class UpstreamSession : IAsyncDisposable
 
             if (ct.IsCancellationRequested) break;
             var delay = NextBackoff(Interlocked.Increment(ref _attempt) - 1);
+            Console.Error.WriteLine($"sexyirc-bouncer: [{_network.Name}] disconnected ({_lastError ?? "no reason given"}), " +
+                                    $"reconnecting in {(int)delay.TotalSeconds} s");
             try { await Task.Delay(delay, _time, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
         }
@@ -231,6 +253,7 @@ public sealed class UpstreamSession : IAsyncDisposable
                     if (pinged)
                     {
                         Console.Error.WriteLine($"sexyirc-bouncer: [{_network.Name}] no reply from server, reconnecting");
+                        _lastError = "no reply from server (ping timeout)";
                         ended.TrySetResult();
                         return;
                     }

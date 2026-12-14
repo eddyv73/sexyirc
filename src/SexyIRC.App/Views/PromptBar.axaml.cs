@@ -11,11 +11,14 @@ namespace SexyIRC.App.Views;
 
 /// <summary>
 /// "&lt;nick&gt;@&lt;red&gt;:&lt;buffer&gt; ›" and the input line: Enter runs it through <see cref="CommandProcessor"/>,
-/// Tab completes nicks of the buffer.
+/// Tab completes nicks, #channels and /commands (<see cref="NickCompleter"/>), ↑/↓ walk what was sent in the buffer
+/// (<see cref="InputHistory"/>), PageUp/PageDown scroll the buffer a page and Ctrl+End (⌘End on macOS) jumps to its
+/// newest line. A paste of more than <see cref="PastePolicy.MaxLines"/> lines asks first.
 /// </summary>
 public partial class PromptBar : UserControl
 {
     private readonly NickCompleter _completer = new();
+    private readonly Dictionary<Buffer, InputHistory> _history = new(ReferenceEqualityComparer.Instance);
     private SessionManager? _sessions;
     private CommandProcessor? _commands;
     private NetworkSession? _session;
@@ -27,6 +30,9 @@ public partial class PromptBar : UserControl
         // Tunnel: Tab must be seen before focus navigation takes it.
         Input.AddHandler(KeyDownEvent, OnInputKeyDown, RoutingStrategies.Tunnel);
         Input.AddHandler(TextBox.PastingFromClipboardEvent, OnPasting);
+        Confirm = (message, confirm) => TopLevel.GetTopLevel(this) is Window owner
+            ? ConfirmDialog.AskAsync(owner, message, confirm)
+            : Task.FromResult(false);
     }
 
     public void Attach(SessionManager sessions, CommandProcessor commands)
@@ -54,6 +60,26 @@ public partial class PromptBar : UserControl
 
     public string InputText => Input.Text ?? "";
 
+    /// <summary>PageUp (-1) or PageDown (+1) in the prompt: the window scrolls the buffer a page.</summary>
+    public event EventHandler<int>? PageRequested;
+
+    /// <summary>Ctrl+End (⌘End on macOS) in the prompt: the window jumps to the newest line.</summary>
+    public event EventHandler? BottomRequested;
+
+    /// <summary>
+    /// Asks the user a yes/no question with a confirm label (default: <see cref="ConfirmDialog"/> over the window);
+    /// the checks swap it.
+    /// </summary>
+    public Func<string, string, Task<bool>> Confirm { get; set; }
+
+    /// <summary>What was sent from the prompt in <paramref name="b"/> (empty when nothing was).</summary>
+    public IReadOnlyList<string> HistoryOf(Buffer b) => _history.TryGetValue(b, out var h) ? h.Entries : [];
+
+    private InputHistory History(Buffer b)
+    {
+        if (!_history.TryGetValue(b, out var h)) _history[b] = h = new InputHistory();
+        return h;
+    }
     private void Follow()
     {
         if (_session is not null) _session.PropertyChanged -= OnSessionChanged;
@@ -64,6 +90,13 @@ public partial class PromptBar : UserControl
         _session = active is null ? null : _sessions!.Sessions.FirstOrDefault(s => ReferenceEquals(s.ServerBuffer, active) || s.Buffers.Contains(active));
         if (_session is not null) _session.PropertyChanged += OnSessionChanged;
         _completer.Reset();
+        foreach (var h in _history.Values) h.StopWalking();
+        // Closed buffers take their history with them.
+        if (_sessions is not null && _history.Count > 0)
+        {
+            var open = _sessions.AllBuffers.ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach (var gone in _history.Keys.Where(b => !open.Contains(b)).ToList()) _history.Remove(gone);
+        }
         UpdateLabel();
     }
 
@@ -97,6 +130,19 @@ public partial class PromptBar : UserControl
                 e.Handled = true;
                 Complete();
                 break;
+            case Key.Up or Key.Down when e.KeyModifiers == KeyModifiers.None:
+                e.Handled = true;
+                _completer.Reset();
+                WalkHistory(e.Key == Key.Up);
+                break;
+            case Key.PageUp or Key.PageDown when e.KeyModifiers == KeyModifiers.None:
+                e.Handled = true;
+                PageRequested?.Invoke(this, e.Key == Key.PageUp ? -1 : 1);
+                break;
+            case Key.End when e.KeyModifiers == KeyModifiers.Control || (OperatingSystem.IsMacOS() && e.KeyModifiers == KeyModifiers.Meta):
+                e.Handled = true;
+                BottomRequested?.Invoke(this, EventArgs.Empty);
+                break;
             default:
                 if (e.Key is not (Key.LeftShift or Key.RightShift)) _completer.Reset();
                 break;
@@ -113,6 +159,9 @@ public partial class PromptBar : UserControl
             if (string.IsNullOrEmpty(text) || _sessions?.Active is not { } active || _commands is null) return;
             var decision = _commands.Paste(active, text);
             if (decision.Kind == PasteKind.Insert && decision.Lines.Count == 1) Input.SelectedText = decision.Lines[0];
+            if (decision.Kind == PasteKind.Confirm
+                && await Confirm(PastePolicy.Question(decision.Lines.Count, active.Name), "enviar"))
+                _commands.SendPaste(active, decision.Lines);
         }
         catch (Exception ex)
         {
@@ -126,6 +175,7 @@ public partial class PromptBar : UserControl
         if (string.IsNullOrWhiteSpace(text) || _sessions?.Active is not { } active || _commands is null) return;
         Input.Text = "";
         _completer.Reset();
+        History(active).Add(text);
         try
         {
             _commands.Execute(active, text);
@@ -136,19 +186,42 @@ public partial class PromptBar : UserControl
         }
     }
 
+    private void WalkHistory(bool older)
+    {
+        if (_sessions?.Active is not { } b) return;
+        var h = History(b);
+        var text = older ? h.Older(Input.Text ?? "") : h.Newer();
+        if (text is null) return;
+        Input.Text = text;
+        Input.CaretIndex = text.Length;
+    }
+
     private void Complete()
     {
         if (_sessions?.Active is not { } b) return;
-        var result = _completer.Complete(Input.Text ?? "", Input.CaretIndex, NicksOf(b));
+        var result = _completer.Complete(Input.Text ?? "", Input.CaretIndex, SourceOf(b));
         if (result is not { } r) return;
         Input.Text = r.Text;
         Input.CaretIndex = r.Caret;
     }
 
-    private IReadOnlyList<string> NicksOf(Buffer b) => b.Kind switch
+    // Built when a Tab starts a completion (the completer keeps the matches while cycling).
+    private CompletionSource SourceOf(Buffer b)
     {
-        BufferKind.Channel => _session?.UsersOf(b).Select(u => u.Nick).ToList() ?? [],
-        BufferKind.Query => [b.Name],
-        _ => [],
-    };
+        IReadOnlyList<string> nicks = b.Kind switch
+        {
+            BufferKind.Channel => NickCompleter.OrderNicks(_session?.UsersOf(b).Select(u => u.Nick).ToList() ?? [], b.Lines, _session?.Nick ?? ""),
+            BufferKind.Query => [b.Name],
+            _ => [],
+        };
+        var channels = _session?.Buffers.Where(x => x.Kind == BufferKind.Channel).Select(x => x.Name).ToList() ?? [];
+        // The active channel first: "#" + Tab is most often the channel itself.
+        if (b.Kind == BufferKind.Channel)
+        {
+            channels.Remove(b.Name);
+            channels.Insert(0, b.Name);
+        }
+        var commands = CommandCatalog.All.Select(c => c.Name).ToList();
+        return new CompletionSource(nicks, channels, commands);
+    }
 }

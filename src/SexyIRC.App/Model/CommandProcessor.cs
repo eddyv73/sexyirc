@@ -1,4 +1,5 @@
 using SexyIRC.App.Model.Dcc;
+using SexyIRC.App.Presentation;
 using SexyIRC.Core.Irc;
 
 namespace SexyIRC.App.Model;
@@ -16,50 +17,90 @@ public sealed partial class CommandProcessor
     public event EventHandler<(NetworkSession Session, Buffer Channel, BanListing Listing)>? BanListRequested;
     private readonly PasteQueue _paste;
     private readonly HashSet<NetworkSession> _watchedForPaste = [];
+    // Keys typed with /join, per network and channel (lower case), so /cycle can join again.
+    private readonly Dictionary<(NetworkSession, string), string> _keys = [];
+    // A /nick waiting for the server: once our nick becomes it, [guardar como mi nick] is offered in that buffer.
+    private readonly Dictionary<NetworkSession, (string Nick, Buffer Where)> _pendingNick = [];
+    private readonly HashSet<NetworkSession> _watchedForNick = [];
+
+    /// <summary>
+    /// Connects a saved network for /join and /reconnect (true when it went ahead). The window sets it, so the nick
+    /// prompt runs first; by default it connects directly.
+    /// </summary>
+    public Func<NetworkSession, Task<bool>> ConnectNetwork { get; set; }
+
+    /// <summary>Asked before /connect without -nick uses the shared nick (true: go ahead). The window shows the nick prompt.</summary>
+    public Func<Task<bool>> EnsureSharedNick { get; set; } = () => Task.FromResult(true);
 
     public CommandProcessor(SessionManager sessions, PasteQueue? paste = null)
     {
         _sessions = sessions;
         _paste = paste ?? new PasteQueue(sessions.Time, sessions.Post);
+        ConnectNetwork = async s =>
+        {
+            await _sessions.ConnectAsync(s);
+            return true;
+        };
     }
 
     /// <summary>
     /// Pasted text: 2 to <see cref="PastePolicy.MaxLines"/> lines go out as plain text (never as commands) to <paramref name="active"/>,
-    /// one every <see cref="PasteQueue.Interval"/>; more are cancelled with a notice; one line is left to the caller to insert.
+    /// one every <see cref="PasteQueue.Interval"/>; up to <see cref="PastePolicy.HardMaxLines"/> come back as
+    /// <see cref="PasteKind.Confirm"/> (the prompt asks, then calls <see cref="SendPaste"/>); more are cancelled with a
+    /// notice; one line is left to the caller to insert. A paste that cannot go out (not connected, server buffer…)
+    /// says why once and comes back as <see cref="PasteKind.Cancel"/>.
     /// </summary>
     public PasteDecision Paste(Buffer active, string clipboardText)
     {
         var decision = PastePolicy.Decide(clipboardText);
-        var session = _sessions.Sessions.FirstOrDefault(s => ReferenceEquals(s.ServerBuffer, active) || s.Buffers.Contains(active));
         if (decision.Kind == PasteKind.Insert) return decision;
         if (decision.Kind == PasteKind.Cancel) { Say(active, decision.Notice!); return decision; }
-        if (session is null) { Say(active, "no hay una red para este buffer"); return decision; }
+        if (PasteSession(active) is not { } session) return decision with { Kind = PasteKind.Cancel };
+        if (decision.Kind == PasteKind.SendLines) QueuePaste(session, active, decision.Lines);
+        return decision;
+    }
+
+    /// <summary>Sends <paramref name="lines"/> to <paramref name="active"/> as a paste (paced, as plain text), after the user confirmed it.</summary>
+    public void SendPaste(Buffer active, IReadOnlyList<string> lines)
+    {
+        if (PasteSession(active) is { } session) QueuePaste(session, active, lines);
+    }
+
+    // The session a paste into active goes out through, or null after saying why it cannot.
+    private NetworkSession? PasteSession(Buffer active)
+    {
+        var session = _sessions.Sessions.FirstOrDefault(s => ReferenceEquals(s.ServerBuffer, active) || s.Buffers.Contains(active));
+        if (session is null) { Say(active, "no hay una red para este buffer"); return null; }
         if (active.Kind == BufferKind.Server)
         {
             Say(active, "Este es el buffer del servidor. Usa /join #canal para entrar a un canal.");
-            return decision;
+            return null;
         }
         // Nothing to queue: one notice now instead of lines dropped silently later.
-        if (session.State != SessionState.Connected && !active.IsDccChat) { Say(active, "No conectado."); return decision; }
+        if (session.State != SessionState.Connected && !active.IsDccChat) { Say(active, UiText.NotConnected); return null; }
         if (active.Kind == BufferKind.Channel && !active.IsJoined)
         {
             Say(active, $"no estás en {active.Name} · /join {active.Name} para volver");
-            return decision;
+            return null;
         }
+        return session;
+    }
+
+    private void QueuePaste(NetworkSession session, Buffer active, IReadOnlyList<string> lines)
+    {
         // A dropped connection ends the paste: what is still queued would otherwise go out after a reconnect.
         if (_watchedForPaste.Add(session))
             session.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(NetworkSession.State) && session.State != SessionState.Connected) _paste.Cancel(session);
             };
-        _paste.Enqueue(decision.Lines.Select<string, Action>(line => () =>
+        _paste.Enqueue(lines.Select<string, Action>(line => () =>
         {
             // Closed or left in the meantime: skip quietly instead of one notice per line.
             if ((session.State != SessionState.Connected && !active.IsDccChat) || !session.Buffers.Contains(active)) return;
             if (active.Kind == BufferKind.Channel && !active.IsJoined) return;
             session.Send(active, line);
-        }), active.IsDccChat ? active : session);              // a DCC chat paste does not depend on IRC: not cancelled with it
-        return decision;
+        }).ToList(), active.IsDccChat ? active : session);      // a DCC chat paste does not depend on IRC: not cancelled with it
     }
 
     public void Execute(Buffer active, string input)
@@ -91,12 +132,18 @@ public sealed partial class CommandProcessor
         }
         verb = info.Name;
         if (verb == "help") { Help(active, rest); return; }
+        // /join on a network that is down connects it first; the channel comes to the front once in.
+        if (verb == "join" && rest.Length > 0 && session.State != SessionState.Connected)
+        {
+            JoinOffline(session, active, rest);
+            return;
+        }
         // /quit also stops a network that is down but keeps retrying by itself (as the tree's "Desconectar").
         // A DCC chat ("=nick") does not need IRC: /me and /say go over its own connection.
         if (session.State != SessionState.Connected && info.NeedsConnection && !(verb == "quit" && session.OffersDisconnect)
             && !(active.IsDccChat && verb is "me" or "say"))
         {
-            Say(active, "No conectado.");
+            Say(active, UiText.NotConnected);
             return;
         }
 
@@ -104,18 +151,32 @@ public sealed partial class CommandProcessor
         {
             case "join":
                 if (rest.Length == 0) Usage(active, info);
-                else session.SendRaw($"JOIN {rest}");
+                else Join(session, rest);
                 break;
             case "part":
                 {
-                    var channel = rest.Length > 0 ? rest : active.Kind == BufferKind.Channel ? active.Name : "";
-                    if (channel.Length == 0) Usage(active, info);
-                    else session.SendRaw($"PART {channel}");
+                    // "/part #canal motivo", "/part motivo" (the active channel) or "/part".
+                    var (channel, reason) = ChannelAndText(session, active, rest);
+                    if (channel is null) Usage(active, info);
+                    else session.SendRaw(reason.Length > 0 ? $"PART {channel} :{reason}" : $"PART {channel}");
+                    break;
+                }
+            case "cycle":
+                {
+                    var a = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    string? channel = a.Length > 0 ? Prefixed(session, a[0]) : active.Kind == BufferKind.Channel ? active.Name : null;
+                    if (channel is null || a.Length > 1) { Usage(active, info); break; }
+                    session.SendRaw($"PART {channel}");
+                    session.SendRaw(_keys.TryGetValue((session, channel.ToLowerInvariant()), out var key) ? $"JOIN {channel} {key}" : $"JOIN {channel}");
                     break;
                 }
             case "nick":
                 if (rest.Length == 0) Usage(active, info);
-                else session.SendRaw($"NICK {rest.Split(' ')[0]}");
+                else
+                {
+                    var nick = rest.Split(' ')[0];
+                    if (session.SendRaw($"NICK {nick}")) OfferSaveNick(session, active, nick);
+                }
                 break;
             case "msg":
                 {
@@ -148,20 +209,31 @@ public sealed partial class CommandProcessor
                 else session.SendRaw(rest);
                 break;
             case "topic":
-                if (active.Kind != BufferKind.Channel) Say(active, "/topic solo funciona en un canal.");
-                else if (rest.Length == 0) Say(active, string.IsNullOrEmpty(active.Topic) ? "Sin tema." : $"Tema: {active.Topic}");
-                else session.SendRaw($"TOPIC {active.Name} :{rest}");
-                break;
+                {
+                    var first = rest.Split(' ', 2)[0];
+                    bool named = first.Length > 0 && IsChannelOf(session, first);
+                    if (!named && active.Kind != BufferKind.Channel) { Say(active, "/topic solo funciona en un canal; o /topic #canal [texto]."); break; }
+                    string channel = named ? first : active.Name;
+                    string topic = named ? (rest.Length > first.Length ? rest[(first.Length + 1)..].Trim() : "") : rest;
+                    if (topic.Length > 0) session.SendRaw($"TOPIC {channel} :{topic}");
+                    else if (session.FindBuffer(channel) is { Kind: BufferKind.Channel, IsJoined: true } b)
+                        Say(active, string.IsNullOrEmpty(b.Topic) ? "Sin tema." : $"Tema: {b.Topic}");
+                    else session.SendRaw($"TOPIC {channel}");             // not in it: ask the server
+                    break;
+                }
             case "quit":
                 _ = _sessions.DisconnectAsync(session, rest.Length > 0 ? rest : null);
                 break;
+            case "reconnect":
+                if (rest.Length > 0) Usage(active, info);
+                else _ = ReconnectAsync(session);
+                break;
+            case "server":
+                if (rest.Length == 0) _ = ReconnectAsync(session);
+                else Connect(active, info, rest);
+                break;
             case "connect":
-                if (!ConnectCommand.TryParse(rest, out var request, out var connectError))
-                {
-                    if (connectError is null) Usage(active, info);
-                    else Say(active, connectError);
-                }
-                else _ = _sessions.ConnectTemporaryAsync(request);
+                Connect(active, info, rest);
                 break;
             case "say":
                 if (active.Kind == BufferKind.Server) Say(active, "/say solo funciona en un canal o privado");
@@ -228,7 +300,7 @@ public sealed partial class CommandProcessor
                 Operator(session, active, info, rest);
                 break;
             case "away":
-                session.SendRaw($"AWAY :{(rest.Length > 0 ? rest : "ausente")}");
+                session.SendRaw(rest.Length > 0 ? $"AWAY :{rest}" : "AWAY");      // without a reason: /back
                 break;
             case "back":
                 session.SendRaw("AWAY");
@@ -286,6 +358,116 @@ public sealed partial class CommandProcessor
                 }
                 break;
         }
+    }
+
+    // "#canal 1234" -> JOIN with a key; "linux" -> "#linux" (CHANTYPES). One channel comes to the front once joined.
+    private void Join(NetworkSession session, string rest)
+    {
+        var (channels, key) = JoinTarget(session, rest);
+        if (key is not null)
+            foreach (var c in channels) _keys[(session, c.ToLowerInvariant())] = key;
+        if (channels.Length == 1) _sessions.OpenChannel(session, channels[0], key);
+        else session.SendRaw(key is null ? $"JOIN {string.Join(',', channels)}" : $"JOIN {string.Join(',', channels)} {key}");
+    }
+
+    private static (string[] Channels, string? Key) JoinTarget(NetworkSession session, string rest)
+    {
+        var a = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var channels = a[0].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(c => Prefixed(session, c)).ToArray();
+        return (channels, a.Length > 1 ? a[1] : null);
+    }
+
+    // The network is down: a saved network connects (through the nick prompt), then the channel is joined and shown.
+    private void JoinOffline(NetworkSession session, Buffer active, string rest)
+    {
+        var (channels, key) = JoinTarget(session, rest);
+        if (channels.Length == 0) return;
+        if (key is not null)
+            foreach (var c in channels) _keys[(session, c.ToLowerInvariant())] = key;
+        var stops = channels.Select(c => _sessions.JoinWhenConnected(session, c, key)).ToList();
+        string list = string.Join(", ", channels);
+        if (session.State == SessionState.Connecting || session.RetryPending)
+        {
+            Say(active, $"entrarás a {list} al conectar");
+            return;
+        }
+        Say(active, $"conectando a {session.Entry.Name}; entrarás a {list} al conectar");
+        _ = ConnectThenAsync(session, stops);
+    }
+
+    private async Task ConnectThenAsync(NetworkSession session, List<Action> stops)
+    {
+        bool went = false;
+        try { went = await ConnectNetwork(session); }
+        catch (Exception ex) { _sessions.ReportError("Conectar", ex); }
+        if (!went) foreach (var stop in stops) stop();     // the nick prompt was cancelled: no join later
+    }
+
+    // /reconnect and /server: the network drops (if up) and connects again, keeping its "connect at start" mark.
+    private async Task ReconnectAsync(NetworkSession session)
+    {
+        try
+        {
+            if (session.State is SessionState.Connected or SessionState.Connecting || session.RetryPending)
+                await session.DisconnectAsync("Reconectando");
+            await ConnectNetwork(session);
+        }
+        catch (Exception ex) { _sessions.ReportError("Reconectar", ex); }
+    }
+
+    private void Connect(Buffer active, CommandInfo info, string rest)
+    {
+        if (!ConnectCommand.TryParse(rest, out var request, out var connectError))
+        {
+            if (connectError is null) Usage(active, info);
+            else Say(active, connectError);
+            return;
+        }
+        _ = ConnectTemporaryAsync(request);
+    }
+
+    private async Task ConnectTemporaryAsync(ConnectRequest request)
+    {
+        if (request.Nick is null && !await EnsureSharedNick()) return;
+        await _sessions.ConnectTemporaryAsync(request);
+    }
+
+    // After /nick: when the server confirms it, offer to keep it (only when it is not the saved nick already).
+    private void OfferSaveNick(NetworkSession session, Buffer where, string nick)
+    {
+        _pendingNick[session] = (nick, where);
+        if (!_watchedForNick.Add(session)) return;
+        // Our own nick change ends with its line in the server buffer: the offer comes after it.
+        session.ServerBuffer.LineAdded += (_, l) =>
+        {
+            if (l is not { Kind: LineKind.Nick, IsSelf: true } || !_pendingNick.TryGetValue(session, out var want)) return;
+            if (!string.Equals(session.Nick, want.Nick, StringComparison.OrdinalIgnoreCase)) return;
+            _pendingNick.Remove(session);
+            if (string.Equals(session.Nick, session.Entry.EffectiveNick(_sessions.Config), StringComparison.Ordinal)) return;
+            var target = session.Buffers.Contains(want.Where) ? want.Where : session.ServerBuffer;
+            target.Add(new BufferLine(DateTimeOffset.UtcNow, LineKind.System, "", UiText.SaveNickOffer(session.Nick),
+                IsSelf: false, IsHistory: false, IsMention: false, Action: LineAction.SaveNick));
+        };
+    }
+
+    // "#canal resto" -> (#canal, resto); "resto" in a channel -> (that channel, resto); otherwise (null, "").
+    private static (string? Channel, string Text) ChannelAndText(NetworkSession session, Buffer active, string rest)
+    {
+        var a = rest.Split(' ', 2, StringSplitOptions.TrimEntries);
+        if (a[0].Length > 0 && IsChannelOf(session, a[0])) return (a[0], a.Length > 1 ? a[1] : "");
+        return active.Kind == BufferKind.Channel ? (active.Name, rest) : (null, "");
+    }
+
+    private static bool IsChannelOf(NetworkSession session, string name) =>
+        name.Length > 0 && (session.ChannelTypes.Length > 0 ? session.ChannelTypes : "#").Contains(name[0]);
+
+    // "linux" -> "#linux": the first CHANTYPES character ('#' when it is allowed); names that already have one stay.
+    private static string Prefixed(NetworkSession session, string name)
+    {
+        if (IsChannelOf(session, name)) return name;
+        string types = session.ChannelTypes;
+        char prefix = types.Length == 0 || types.Contains('#') ? '#' : types[0];
+        return prefix + name;
     }
 
     // /script load nombre | unload nombre | reload [nombre] | list; the host's answer is one line.
@@ -365,7 +547,7 @@ public sealed partial class CommandProcessor
         var scripts = _sessions.Scripts;
         if (name.Length == 0)
         {
-            Say(b, CommandCatalog.HelpList());
+            foreach (var line in CommandCatalog.HelpLines()) Say(b, line);
             if (scripts?.Commands is { Count: > 0 } verbs) Say(b, $"comandos de scripts: {string.Join(", ", verbs.Select(v => "/" + v))}");
         }
         else if (CommandCatalog.Find(name) is { } c) Say(b, $"{c.Usage} — {c.Help}");

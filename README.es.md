@@ -27,8 +27,12 @@ se dijo mientras no estabas, con la hora original. Está escrito en C# / .NET 10
 - **Atajos para todo**: buffers por número, anterior/siguiente, lista de nicks, buscar en el buffer, agregar red.
 - **Seleccionar y copiar**: arrastra para seleccionar en el buffer, doble clic una palabra, triple clic una línea;
   copia con ⌘C / Ctrl+C o clic derecho → `copiar`, una línea `HH:MM <nick> texto` por mensaje.
-- **Pegado de varias líneas**: pegar hasta 5 líneas las envía como mensajes separados, cada 500 ms; más de eso
-  se cancela.
+- **Pegado de varias líneas**: pegar hasta 5 líneas las envía como mensajes separados, cada 500 ms; hasta 50
+  pregunta antes (`¿enviar 12 líneas en #canal?`); más de eso se cancela.
+- **Notificaciones de escritorio**: una mención o un privado con la ventana en segundo plano muestra una notificación
+  del sistema (mismas reglas y ritmo que el sonido; `notificaciones: sí | no` en la paleta).
+- **Ocultar entradas y salidas**: `ocultar entradas y salidas` en la paleta oculta entradas, salidas, desconexiones y
+  cambios de nick de quien no habló en el canal en los últimos 10 minutos (solo en pantalla: el log los guarda).
 - **Sonido de alerta**: el sonido del sistema en menciones y privados (como máximo cada 10 s; `sonido: activado | desactivado`
   en la paleta).
 - **Log local**: un archivo por canal y día en la carpeta `logs/` junto a `networks.json`, con las últimas 200
@@ -84,10 +88,13 @@ dispositivo tiene su propia marca de lectura, así que el teléfono y la laptop 
 
 - **Bouncer local**: la app lo arranca en tu computadora. Sigue conectado aunque cierres SexyIRC, pero no
   mientras la computadora duerme. No está disponible en Windows.
-- **Bouncer remoto**: `sexyirc-bouncer` en una Raspberry Pi o un servidor, siempre encendido. La primera
-  conexión te muestra la huella de su certificado; desde ahí SexyIRC solo acepta ese.
+- **Bouncer remoto**: `sexyirc-bouncer` en una Raspberry Pi o un servidor, siempre encendido. `sexyirc-bouncer
+  init` hace unas preguntas, escribe la config e imprime lo que hay que poner en la app. La primera conexión te
+  muestra la huella de su certificado (`sexyirc-bouncer fingerprint` la imprime en el servidor); desde ahí
+  SexyIRC solo acepta ese.
 
-Instalación, configuración, systemd/launchd y otros clientes (Halloy y compañía): [`docs/bouncer.md`](docs/bouncer.md).
+De cero a un bouncer funcionando en una Raspberry Pi en unos 15 minutos, más systemd/launchd, solución de
+problemas y otros clientes (Halloy y compañía): [`docs/bouncer.md`](docs/bouncer.md) (en inglés).
 
 ## Instalar
 
@@ -107,7 +114,9 @@ Son ejecutables autocontenidos: no hace falta instalar .NET.
 - **macOS**: descomprime y mueve `SexyIRC.app` a Aplicaciones. Los builds están firmados *ad hoc* (sin cuenta
   de desarrollador de Apple), así que la primera vez Gatekeeper lo frena: **clic derecho → Abrir → Abrir**.
   En macOS 15 o posterior, si no aparece la opción, ábrelo una vez y después ve a *Ajustes del Sistema →
-  Privacidad y seguridad → Abrir igualmente*. El bouncer local ya viene dentro de la app.
+  Privacidad y seguridad → Abrir igualmente*. El bouncer local ya viene dentro de la app. La primera vez que se
+  conecta a un bouncer o servidor de tu red local, macOS pide acceso a la *Red local*: permítelo (o después en
+  *Ajustes del Sistema → Privacidad y seguridad → Red local*); si no, esas conexiones fallan.
 - **Linux**: `tar xzf sexyirc-linux-x64.tar.gz` y ejecuta `sexyirc-linux-x64/sexyirc` (el `sexyirc-bouncer`
   de al lado es el del modo local).
 - **Windows**: descomprime y ejecuta `sexyirc.exe`. Como no está firmado, SmartScreen puede pedir
@@ -153,7 +162,10 @@ SexyIRC.slnx
 | Saltar a actividad | ⌘J | Alt+A |
 | Copiar la selección | ⌘C | Ctrl+C |
 | Pegar | ⌘V | Ctrl+V |
-| Completar nick | Tab | Tab |
+| Completar nick, #canal o /comando | Tab | Tab |
+| Línea enviada anterior / siguiente del buffer | ↑ / ↓ | ↑ / ↓ |
+| Desplazar el buffer una página | RePág / AvPág | RePág / AvPág |
+| Volver a la última línea | ⌘Fin | Ctrl+Fin |
 | Cerrar paleta o búsqueda | Esc | Esc |
 
 En macOS la tecla Option nunca se usa para atajos: sigue escribiendo caracteres (⌥3 es `#` en un teclado español).
@@ -165,7 +177,8 @@ Se escriben en el prompt; `/help` los lista y `/help comando` muestra uno. Tambi
 | Comando | Qué hace |
 |---|---|
 | `/join #canal [clave]` | entrar a un canal |
-| `/part [#canal]` | salir del canal |
+| `/part [#canal] [motivo]` | salir del canal |
+| `/cycle [#canal]` | salir y volver a entrar al canal |
 | `/close` | cerrar el canal o privado |
 | `/nick nombre` | cambiar de apodo |
 | `/msg destino texto` | mensaje privado (un solo destino) |
@@ -177,7 +190,7 @@ Se escriben en el prompt; `/help` los lista y `/help comando` muestra uno. Tambi
 | `/whois nick` | ver quién es un nick |
 | `/names [#canal]` | ver los nicks de un canal |
 | `/list [filtro]` | ver la lista de canales |
-| `/topic [texto]` | ver o cambiar el tema |
+| `/topic [#canal] [texto]` | ver o cambiar el tema |
 | `/mode [destino] [modos]` | ver o cambiar modos |
 | `/op nick…` | dar op |
 | `/deop nick…` | quitar op |
@@ -189,7 +202,7 @@ Se escriben en el prompt; `/help` los lista y `/help comando` muestra uno. Tambi
 | `/banlist [#canal]` | ver los bans del canal |
 | `/kickban nick [motivo]` | banear y echar |
 | `/invite nick [#canal]` | invitar a un canal |
-| `/away [motivo]` | marcarte ausente |
+| `/away [motivo]` | marcarte ausente; sin motivo, volver |
 | `/back` | dejar de estar ausente |
 | `/ignore [nick\|máscara]` | ignorar; sin nada, lista |
 | `/unignore nick\|máscara` | dejar de ignorar |
@@ -198,6 +211,8 @@ Se escriben en el prompt; `/help` los lista y `/help comando` muestra uno. Tambi
 | `/clear` | vaciar el buffer en pantalla |
 | `/raw línea` | enviar una línea al servidor |
 | `/quit [motivo]` | desconectar la red |
+| `/reconnect` | desconectar y volver a conectar la red |
+| `/server [host [puerto]]` | sin nada, reconectar; con host, como `/connect` |
 | `/connect host [puerto] [-tls] [-nick n] [-join #c]` | conectar sin guardar la red |
 | `/dcc send nick ruta \| chat nick \| list \| close n \| ip [dirección]` | archivos y chat directo (dcc) |
 | `/script load\|unload\|reload\|list [nombre]` | scripts en javascript |

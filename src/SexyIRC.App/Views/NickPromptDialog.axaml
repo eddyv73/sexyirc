@@ -1,0 +1,48 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SexyIRC.App.Views.NickPromptDialog"
+        Icon="avares://sexyirc/Assets/sexyirc.png"
+        Title="SexyIRC — nick"
+        Width="440" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource MenuBgBrush}">
+    <!-- › elige tu nick [Esc] / nick [____] / reason or hint / [cancelar] [conectar] -->
+    <Border BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,10,*,Auto">
+                    <TextBlock Grid.Column="0" Text="›" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" x:Name="HeaderText" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextStrongBrush}" FontWeight="Medium"/>
+                    <Border Grid.Column="3" Classes="kbd"><TextBlock Text="Esc"/></Border>
+                </Grid>
+            </Border>
+
+            <Border DockPanel.Dock="Bottom" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                    <Button x:Name="CancelButton" Classes="tbtn" Content="[cancelar]" IsCancel="True"/>
+                    <Button x:Name="ConnectButton" Classes="tbtn" IsDefault="True">
+                        <TextBlock Text="[conectar]" Foreground="{DynamicResource AccentBrush}"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Margin="18,16" Spacing="10">
+                <Grid ColumnDefinitions="64,*">
+                    <TextBlock Classes="flabel" Text="nick"/>
+                    <TextBox Grid.Column="1" x:Name="NickBox" Classes="tfield"/>
+                </Grid>
+                <Grid ColumnDefinitions="64,*">
+                    <!-- The reason a nick is refused replaces the hint, in the warning colour. -->
+                    <TextBlock Grid.Column="1" x:Name="HintText" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBlock Grid.Column="1" x:Name="ErrorText" TextWrapping="Wrap" FontSize="12" IsVisible="False"
+                               Foreground="{DynamicResource OpBrush}"/>
+                </Grid>
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</Window>

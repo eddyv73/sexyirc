@@ -237,6 +237,28 @@ public class PaletteSearchTests
     }
 
     [Fact]
+    public async Task NotificationsAndJoinPartToggles()
+    {
+        var m = await Setup();
+        var a = Actions() with
+        {
+            NotificationsOn = true, ToggleNotifications = () => calls.Add("notif"),
+            HideJoinPartsOn = false, ToggleHideJoinParts = () => calls.Add("joinparts"),
+        };
+        var notif = PaletteSearch.Search(m, "notificaciones", a, false)[0];
+        Assert.Equal(("notificaciones: sí", "desactivar"), (notif.Label, notif.Detail));
+        notif.Run();
+        Assert.Equal("notificaciones: no", PaletteSearch.Search(m, "notificaciones", a with { NotificationsOn = false }, false)[0].Label);
+
+        var hide = PaletteSearch.Search(m, "ocultar entradas", a, false)[0];
+        Assert.Equal(("ocultar entradas y salidas: no", "ocultarlas"), (hide.Label, hide.Detail));
+        hide.Run();
+        Assert.Equal("ocultar entradas y salidas: sí", PaletteSearch.Search(m, "ocultar entradas", a with { HideJoinPartsOn = true }, false)[0].Label);
+        Assert.Equal(["notif", "joinparts"], calls);
+        Assert.DoesNotContain(PaletteSearch.Search(m, "", Actions(), false), i => i.Label.StartsWith("notificaciones", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task LogToggleAndFolder()
     {
         var m = await Setup();

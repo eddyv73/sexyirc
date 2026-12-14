@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using SexyIRC.App.Model.Dcc;
 using SexyIRC.App.Model.Scripts;
+using SexyIRC.App.Presentation;
 using SexyIRC.Core.Irc;
 
 namespace SexyIRC.App.Model;
@@ -128,6 +129,9 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
     // DCC stays off when the settings say proxy or the live connection went through one (settings edited since).
     private bool DccBehindProxy => UsesProxy || _options?.Proxy is not null;
 
+    /// <summary>The next connection uses the shared <see cref="NetworkConfig.Nick"/> (no own nick, or through a bouncer).</summary>
+    public bool UsesSharedNick => UsesLocalBouncer || Entry.ViaBouncer || Entry.Nick.Trim().Length == 0;
+
     // The nick the next connection asks for (a per-network nick only applies to direct connections).
     private string ConnectNick => UsesLocalBouncer ? _config.Nick : Entry.EffectiveNick(_config);
 
@@ -211,15 +215,31 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
             ExpireDccOffers();
             ClearUsers();
             LeaveChannels();
+            ForgetRejoin();
+            FlushOpenChannelsSave();
             AddLine(ServerBuffer, LineKind.System, "", "Desconectado.");
             if (wasConnected) ToScripts("disconnect", ("reason", reason));
         });
     }
 
-    /// <summary>Called by <see cref="SessionManager"/> every 30 s while connected.</summary>
+    /// <summary>Nothing from the server for this long (despite the lag PINGs) counts as a drop; tests shorten it.</summary>
+    internal TimeSpan DeadAfter { get; set; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// Called by <see cref="SessionManager"/> every 30 s while connected: a PING whose PONG measures the lag. When
+    /// nothing at all has come from the server for <see cref="DeadAfter"/>, the connection is dead: it is ended as a
+    /// drop, so the reconnect runs.
+    /// </summary>
     internal void SendLagPing()
     {
-        if (State == SessionState.Connected) _client?.SendLagPing();
+        if (State != SessionState.Connected || _client is not { } c) return;
+        if (_time.GetUtcNow() - c.LastReceived >= DeadAfter)
+        {
+            c.Abort(new IrcRegistrationException(IrcRegistrationFailure.NoResponse,
+                $"No data from the server for {DeadAfter.TotalSeconds:0} s."));
+            return;
+        }
+        c.SendLagPing();
     }
 
     private async Task StartClientAsync()
@@ -270,6 +290,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         var client = _clientFactory(options);
         _options = options;
         _client = client;
+        _saidBouncerLogin = false;
         Wire(client);
         await client.ConnectAsync();
     }
@@ -331,12 +352,17 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         try
         {
             await Task.Run(() => manager.EnsureStarted(_config));
-            _save(_config);                            // keeps the generated local password
+            _save(_config);                            // keeps the generated local password (and a moved port)
+        }
+        catch (LocalBouncerPortsBusyException e)
+        {
+            throw new ConnectRefusedException(e.Message);
         }
         finally
         {
             LocalBouncerManager.ConfigLock.Release();
         }
+        if (manager.PortNotice is { } moved) AddLine(ServerBuffer, LineKind.System, "", moved);
 
         if (!await manager.WaitUntilRunningAsync(LocalBouncerStartTimeout))
             throw new ConnectRefusedException($"El bouncer local no respondió; revisa {manager.LogPath}", transient: true);
@@ -346,6 +372,8 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
     private void OnDropped(SessionState state, string? detail, bool retry = true)
     {
         bool wasConnected = State == SessionState.Connected;
+        bool retrying = retry && _wantConnected && Entry.AutoConnect;
+        RememberJoinedForRejoin(retrying);
         State = state;
         StateDetail = detail;
         Lag = null;
@@ -361,7 +389,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         LeaveChannels();
         if (detail is not null) AddLine(ServerBuffer, LineKind.System, "", detail);
         if (wasConnected) ToScripts("disconnect", ("reason", detail));
-        if (retry && _wantConnected && Entry.AutoConnect) ScheduleRetry();
+        if (retrying) ScheduleRetry();
         RaiseRetryChanged();
     }
 
@@ -419,7 +447,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         if (SeveralTargets(target.Name, target)) return;
         if (_client is not { } client || State != SessionState.Connected)
         {
-            Post(() => AddLine(target, LineKind.System, "", "No conectado."));
+            Post(() => AddLine(target, LineKind.System, "", Presentation.UiText.NotConnected));
             return;
         }
         if (NotJoined(target)) return;
@@ -442,7 +470,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         if (SeveralTargets(target.Name, target)) return;
         if (_client is not { } client || State != SessionState.Connected)
         {
-            Post(() => AddLine(target, LineKind.System, "", "No conectado."));
+            Post(() => AddLine(target, LineKind.System, "", Presentation.UiText.NotConnected));
             return;
         }
         if (NotJoined(target)) return;
@@ -508,6 +536,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
     {
         if (b.Kind == BufferKind.Server || !_byName.TryGetValue(b.Name, out var mine) || !ReferenceEquals(mine, b)) return false;
         if (b.Kind == BufferKind.Channel && b.IsJoined) SendRaw($"PART {b.Name}");
+        if (b.Kind == BufferKind.Channel) ForgetChannel(b.Name);
         if (b.IsDccChat) CloseChatOf(b);
         _byName.Remove(b.Name);
         Buffers.Remove(b);
@@ -522,7 +551,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
             client = c;
             return true;
         }
-        Post(() => AddLine(ActiveOrServer(), LineKind.System, "", "No conectado."));
+        Post(() => AddLine(ActiveOrServer(), LineKind.System, "", Presentation.UiText.NotConnected));
         client = null!;
         return false;
     }
@@ -543,6 +572,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         if (cut >= 0) line = line[..cut];
         // A PRIVMSG/NOTICE to services among other targets: the echo of the others is not logged.
         var parsed = IrcMessageParser.Parse(line);
+        if (parsed.Command == "JOIN") RememberKeys(parsed);
         if (parsed.Command is "PRIVMSG" or "NOTICE" && parsed.GetParam(0) is { } to && parsed.GetParam(1) is { } text)
             _echoGuard.ExpectIfServices(parsed.Command, to, text);
         client.Send(line);
@@ -565,11 +595,18 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         WireCtcp(c);
         c.StateChanged += (_, e) => PostFor(c, () => OnClientState(c, e));
         c.LagChanged += (_, _) => PostFor(c, () => Lag = c.Lag);
-        c.ServerNotice += (_, e) => PostFor(c, () => AddLine(ServerBuffer, LineKind.System, "", e.Text));
+        c.ServerNotice += (_, e) =>
+        {
+            // The server's ERROR (read here, set just before) is said by the line of the drop that follows it.
+            if (ReferenceEquals(e.Text, c.LastServerError)) return;
+            PostFor(c, () => AddLine(ServerBuffer, LineKind.System, "", e.Text));
+        };
+        c.Problem += (_, e) => PostFor(c, () => OnProblem(e));
 
         c.ChatMessage += (_, e) =>
         {
             if (!e.IsSelf && IsIgnored(c, e.SourceMask)) return;
+            if (e.IsSelf && e.Target is { } hidden && _hiddenEchoes.Consume(e.IsNotice ? "NOTICE" : "PRIVMSG", hidden, e.Text)) return;
             // For scripts, a private message or notice to us has our nick as its target, not the sender's.
             string? scriptTarget = e.Scope == MessageScope.Channel ? e.Target : c.Nick;
             string plain = IrcFormatting.StripCodes(e.Text);
@@ -605,6 +642,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
                 if (b is null) return;
                 if (self) b.IsJoined = true;
                 AddLine(b, LineKind.Join, e.Nick, $"{e.Nick} entró a {e.Channel}", self);
+                if (self) OnOwnJoin(b);
                 SetUsers(b, users);
                 ToScripts("join", ("channel", e.Channel), ("nick", e.Nick), ("self", self));
             });
@@ -616,6 +654,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
             var users = SnapshotUsers(c, e.Channel);
             PostFor(c, () =>
             {
+                if (self) ForgetChannel(e.Channel);
                 if (Find(e.Channel) is not { } b) return;
                 if (self) b.IsJoined = false;
                 AddLine(b, LineKind.Part, e.Nick, $"{e.Nick} salió de {e.Channel}{Reason(e.Reason)}", self);
@@ -695,13 +734,24 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
                 Nick = c.Nick;
                 _retryDelay = FirstRetryDelay;
                 _retryAttempt = 0;
+                if (c.RejectedNick is { } taken && !SameNick(taken, c.Nick))
+                    AddLine(ServerBuffer, LineKind.System, "", $"{taken} está en uso; conectado como {c.Nick} · /nick para cambiarlo");
                 StartNotifyTimer();
+                Rejoin(c);
                 ToScripts("connect");
+                RunConnectCommands();
                 break;
             case ConnectionState.Disconnected or ConnectionState.Failed:
-                if (e.State == ConnectionState.Failed && _options?.CertificateFingerprint is { Length: > 0 } pinned)
-                    _ = ReportChangedBouncerCertificateAsync(_options.Host, _options.Port, pinned);
-                OnDropped(e.State == ConnectionState.Failed ? SessionState.Failed : SessionState.Disconnected, e.Detail);
+                {
+                    var ctx = Context(registered: State == SessionState.Connected);
+                    string? serverError = c.LastServerError;
+                    string? text = e.Error is null && e.Detail is null ? null : ConnectionErrorText.Describe(e.Error, e.Detail, ctx, serverError);
+                    // The bouncer login was already said when SASL failed.
+                    if (_saidBouncerLogin && text == ConnectionErrorText.BouncerCredentials) text = null;
+                    bool permanent = ConnectionErrorText.IsPermanent(e.Error, ctx, serverError) || _saidBouncerLogin;
+                    OnDropped(e.State == ConnectionState.Failed ? SessionState.Failed : SessionState.Disconnected, text, retry: !permanent);
+                    if (text is null && permanent) StateDetail = ConnectionErrorText.BouncerCredentials;
+                }
                 break;
         }
     }
@@ -730,30 +780,10 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         && (serverName is null || e.Target is "*" || string.Equals(e.Target, "AUTH", StringComparison.OrdinalIgnoreCase)
             || e.Sender.Length == 0 || e.Sender == "?" || e.Sender.Contains('.') || SameNick(e.Sender, serverName));
 
-    /// <summary>
-    /// After a pinned bouncer connection fails, re-reads the certificate and warns when it no longer matches the
-    /// stored fingerprint. The pin is never replaced automatically.
-    /// </summary>
-    private async Task ReportChangedBouncerCertificateAsync(string host, int port, string pinned)
-    {
-        try
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            string actual = await CertificatePinning.ProbeAsync(host, port, cts.Token);
-            if (!SameFingerprint(actual, pinned))
-                Post(() => AddLine(ServerBuffer, LineKind.System, "", "El certificado del bouncer cambió"));
-        }
-        catch
-        {
-            // Bouncer unreachable: the failure reason is already shown.
-        }
-    }
-
-    private static bool SameFingerprint(string a, string b)
-    {
-        static string Norm(string s) => s.Replace(":", "").Replace(" ", "").ToUpperInvariant();
-        return Norm(a) == Norm(b);
-    }
+    private ConnectionContext Context(bool registered) => new(
+        _options?.Host ?? Entry.Host, _options?.Port ?? Entry.Port, _options?.UseTls ?? Entry.UseTls,
+        ViaBouncer: Entry.ViaBouncer || UsesLocalBouncer || _options?.CertificateFingerprint is { Length: > 0 },
+        Registered: registered);
 
     // ---- buffers ----------------------------------------------------------
 

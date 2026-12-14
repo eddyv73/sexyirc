@@ -1,3 +1,4 @@
+using SexyIRC.App.Presentation;
 using SexyIRC.App.Model;
 using SexyIRC.Tests.Support;
 
@@ -103,6 +104,6 @@ public class SessionBanListTests
         await h.Session.DisconnectAsync();
         p.Execute(h.Buffer("#lobby"), "/banlist");
         Assert.Equal(0, raised);
-        Assert.Contains(h.Buffer("#lobby").Lines, x => x.Text == "No conectado.");
+        Assert.Contains(h.Buffer("#lobby").Lines, x => x.Text == UiText.NotConnected);
     }
 }

@@ -8,7 +8,7 @@
             <TextBlock x:Name="WhereText" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock Grid.Column="4" Text="›" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
             <TextBox x:Name="Input" Grid.Column="6" Classes="prompt"
-                     Watermark="escribe o /comando — Tab completa nicks"/>
+                     Watermark="escribe o /comando — Tab completa · ↑ repite"/>
             <Border Grid.Column="8" Classes="kbd"><TextBlock Text="Enter"/></Border>
         </Grid>
     </Border>

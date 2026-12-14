@@ -3,7 +3,7 @@ namespace SexyIRC.App.Model;
 public enum BufferKind { Server, Channel, Query }
 
 /// <summary>What clicking a bracketed part of a system line does.</summary>
-public enum LineAction { None, SaveNetwork, DccAccept, DccReject, DccContinue, DccCancel, DccActive }
+public enum LineAction { None, SaveNetwork, DccAccept, DccReject, DccContinue, DccCancel, DccActive, SaveNick }
 
 public enum LineKind { Message, Action, Notice, Join, Part, Quit, Nick, Topic, System, Kick, Mode }
 

@@ -1,3 +1,4 @@
+using SexyIRC.App.Presentation;
 using SexyIRC.App.Model;
 using SexyIRC.Tests.Support;
 using Xunit;
@@ -24,11 +25,21 @@ public class PasteTests
         Assert.Equal(["a", "b", "c", "d", "e"], d.Lines);
     }
 
-    [Fact] public void MoreThanFive_IsCancelled()
+    [Fact] public void SixToFifty_AskFirst()
     {
         var d = PastePolicy.Decide("1\n2\n3\n4\n5\n6");
+        Assert.Equal(PasteKind.Confirm, d.Kind);
+        Assert.Equal(6, d.Lines.Count);
+        Assert.Equal(PasteKind.Confirm, PastePolicy.Decide(string.Join("\n", Enumerable.Range(1, 50))).Kind);
+        Assert.Equal("¿enviar 12 líneas en #lobby?", PastePolicy.Question(12, "#lobby"));
+    }
+
+    [Fact] public void MoreThanFifty_IsCancelled()
+    {
+        var d = PastePolicy.Decide(string.Join("\n", Enumerable.Range(1, 51)));
         Assert.Equal(PasteKind.Cancel, d.Kind);
-        Assert.Equal("pegado cancelado: 6 líneas, máximo 5", d.Notice);
+        Assert.Empty(d.Lines);
+        Assert.Equal("pegado cancelado: 51 líneas, máximo 50 · usa un pastebin para textos largos", d.Notice);
     }
 
     [Fact] public void Empty_InsertsNothing() => Assert.Empty(PastePolicy.Decide("\n\n").Lines);
@@ -60,9 +71,35 @@ public class PasteTests
     [Fact] public async Task Cancel_ShowsNoticeAndSendsNothing()
     {
         var h = await SessionHarness.ConnectedAsync("#lobby");
-        new CommandProcessor(h.Manager).Paste(h.Buffer("#lobby"), string.Join("\n", Enumerable.Range(1, 7)));
+        new CommandProcessor(h.Manager).Paste(h.Buffer("#lobby"), string.Join("\n", Enumerable.Range(1, 70)));
         Assert.Empty(h.Sent);
-        Assert.Equal("pegado cancelado: 7 líneas, máximo 5", h.Texts(h.Buffer("#lobby"))[^1]);
+        Assert.StartsWith("pegado cancelado: 70 líneas, máximo 50", h.Texts(h.Buffer("#lobby"))[^1]);
+    }
+
+    [Fact] public async Task Confirm_SendsNothingUntilConfirmed_ThenPaced()
+    {
+        var h = await SessionHarness.ConnectedAsync("#lobby");
+        var cmd = new CommandProcessor(h.Manager);
+        var lobby = h.Buffer("#lobby");
+        int before = lobby.Lines.Count;
+        var d = cmd.Paste(lobby, string.Join("\n", Enumerable.Range(1, 7)));
+        Assert.Equal(PasteKind.Confirm, d.Kind);
+        Assert.Empty(h.Sent);
+        Assert.Equal(before, lobby.Lines.Count);                     // no notice: the prompt asks
+        cmd.SendPaste(lobby, d.Lines);
+        Assert.Equal(["PRIVMSG #lobby :1"], h.Sent);
+        h.Time.Advance(PasteQueue.Interval * 6);
+        Assert.Equal(Enumerable.Range(1, 7).Select(i => $"PRIVMSG #lobby :{i}"), h.Sent);
+    }
+
+    [Fact] public async Task Confirm_WhileDisconnected_SaysWhyAndDoesNotAsk()
+    {
+        var h = await SessionHarness.ConnectedAsync("#lobby");
+        var lobby = h.Buffer("#lobby");
+        await h.Session.DisconnectAsync();
+        var d = new CommandProcessor(h.Manager).Paste(lobby, string.Join("\n", Enumerable.Range(1, 7)));
+        Assert.Equal(PasteKind.Cancel, d.Kind);
+        Assert.Equal(UiText.NotConnected, lobby.Lines[^1].Text);
     }
 
     [Fact] public async Task Insert_SendsNothing()
@@ -115,7 +152,7 @@ public class PasteTests
         new CommandProcessor(h.Manager).Paste(lobby, "a\nb\nc");
         h.Time.Advance(TimeSpan.FromSeconds(3));
         Assert.Equal(before + 1, lobby.Lines.Count);
-        Assert.Equal("No conectado.", lobby.Lines[^1].Text);
+        Assert.Equal(UiText.NotConnected, lobby.Lines[^1].Text);
         Assert.Empty(h.Sent);
     }
 

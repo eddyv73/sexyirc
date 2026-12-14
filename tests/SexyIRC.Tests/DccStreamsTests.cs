@@ -235,18 +235,49 @@ public sealed class DccStreamsTests : IDisposable
     {
         var (sender, receiver) = await PairAsync();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var send = DccStreams.SendFileAsync(new NetworkStream(sender), new GatedStream(3000, 1000, gate.Task), 3000, _ => { }, TimeProvider.System, Ten, default);
+        var senderNet = new AckReadWatch(new NetworkStream(sender), ackBytes: 8);
+        var send = DccStreams.SendFileAsync(senderNet, new GatedStream(3000, 1000, gate.Task), 3000, _ => { }, TimeProvider.System, Ten, default);
         var net = new NetworkStream(receiver);
         await net.ReadExactlyAsync(new byte[1000]);
         await net.WriteAsync(DccAck.Encode(500));
         await net.WriteAsync(DccAck.Encode(400));
-        await Task.Delay(100);       // the sender has read both acks while only 1000 bytes are out
+        await WithinAsync(senderNet.Consumed);   // the sender has applied both acks while only 1000 bytes are out
         gate.SetResult();
         await net.ReadExactlyAsync(new byte[2000]);
         receiver.Shutdown(SocketShutdown.Both);
         receiver.Close();
         var e = await Assert.ThrowsAsync<DccException>(() => WithinAsync(send));
         Assert.Equal($"incompleta: {DccText.Size(1000)} de {DccText.Size(3000)}", e.Message);
+    }
+
+    /// <summary>
+    /// Passes everything through; <see cref="Consumed"/> completes when a read starts after <c>ackBytes</c> were read,
+    /// i.e. once the ack loop has applied all of them (it computes the total before reading again).
+    /// </summary>
+    private sealed class AckReadWatch(Stream inner, long ackBytes) : Stream
+    {
+        private readonly TaskCompletionSource _consumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private long _read;
+        public Task Consumed => _consumed.Task;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => inner.WriteAsync(buffer, ct);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (Interlocked.Read(ref _read) >= ackBytes) _consumed.TrySetResult();
+            int n = await inner.ReadAsync(buffer, ct);
+            Interlocked.Add(ref _read, n);
+            return n;
+        }
     }
 
     /// <summary>size zero bytes; reads past <c>gate</c> wait for <c>open</c>.</summary>

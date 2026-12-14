@@ -17,12 +17,32 @@ public class CommandCatalogTests
         Assert.All(CommandCatalog.All, c => Assert.False(string.IsNullOrWhiteSpace(c.Help)));
 
     [Fact]
-    public void HelpList_ListsCommandsAndHint()
+    public void HelpLines_FirstStepsThenGroups()
     {
-        var list = CommandCatalog.HelpList();
-        Assert.StartsWith("comandos: /join, /part", list);
-        Assert.EndsWith("· /help comando para ver uno", list);
-        Assert.Contains("/list", list);
+        var lines = CommandCatalog.HelpLines();
+        Assert.Equal(CommandCatalog.FirstSteps, lines[0]);
+        Assert.StartsWith("primeros pasos: /join #canal · /msg nick texto · /nick nuevo · /list · /quit", lines[0]);
+        Assert.Equal(["chat", "canal", "operador", "red", "otros"], lines.Skip(1).Select(l => l[..l.IndexOf(':')]));
+        Assert.StartsWith("canal: /join, /part, /cycle", lines[2]);
+        Assert.EndsWith("· /help comando para ver uno", lines[^1]);
+    }
+
+    [Fact]
+    public void Groups_HoldEveryCommandOnce()
+    {
+        var grouped = CommandCatalog.Groups.SelectMany(g => g.Names).ToList();
+        Assert.Equal(grouped.Count, grouped.Distinct().Count());
+        Assert.Equal(CommandCatalog.All.Select(c => c.Name).Order(), grouped.Order());
+    }
+
+    [Fact]
+    public void NewCommands_HaveUsage()
+    {
+        Assert.Equal("/part [#canal] [motivo]", CommandCatalog.Find("part")!.Usage);
+        Assert.Equal("/topic [#canal] [texto]", CommandCatalog.Find("topic")!.Usage);
+        Assert.Equal("/cycle [#canal]", CommandCatalog.Find("cycle")!.Usage);
+        Assert.False(CommandCatalog.Find("reconnect")!.NeedsConnection);
+        Assert.Equal("/server [host [puerto]]", CommandCatalog.Find("server")!.Usage);
     }
 
     [Fact]

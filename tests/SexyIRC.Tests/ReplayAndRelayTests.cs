@@ -349,10 +349,35 @@ public class ReplayAndRelayTests : IAsyncLifetime
         var client = await AttachAsync("laptop", "server-time");
         var lines = await client.ReadThroughAsync(IsPing, Timeout);
 
-        int notice = lines.FindIndex(l => l.EndsWith($"NOTICE nova :[bouncer] {Net} desconectada, reconectando…", StringComparison.Ordinal));
+        int notice = lines.FindIndex(l => l.Contains($"NOTICE nova :[bouncer] {Net} desconectada, reconectando…", StringComparison.Ordinal));
         int replay = lines.FindIndex(l => l.EndsWith("PRIVMSG #lobby :antes de caer", StringComparison.Ordinal));
         Assert.True(notice >= 0, string.Join('\n', lines));
         Assert.True(replay > notice, string.Join('\n', lines));
+    }
+
+    [Theory]
+    [InlineData(null, "[bouncer] homelab desconectada, reconectando…")]
+    [InlineData("  ", "[bouncer] homelab desconectada, reconectando…")]
+    [InlineData("Connection refused", "[bouncer] homelab desconectada, reconectando… (último error: Connection refused)")]
+    [InlineData("two\r\nlines", "[bouncer] homelab desconectada, reconectando… (último error: two lines)")]
+    public void UpstreamDownNotice_AddsTheLastErrorOnOneLine(string? error, string expected) =>
+        Assert.Equal(expected, SexyIRC.Bouncer.Downstream.DownstreamSession.UpstreamDownNotice("homelab", error));
+
+    [Fact]
+    public async Task UpstreamDown_NoticeCarriesTheServersLastError()
+    {
+        await StartAsync();
+        await _upstreamConn.SendAsync("ERROR :Closing Link: nova (K-Lined)");
+        await _upstreamConn.SendAsync("PING :after-error");
+        await _upstreamConn.ExpectAsync(l => l.StartsWith("PONG", StringComparison.Ordinal), Timeout); // ERROR was read
+        _upstreamConn.Drop();
+        await WaitUntilAsync(() => !_upstream!.IsRegistered);
+
+        var client = await AttachAsync("laptop", "server-time");
+        var lines = await client.ReadThroughAsync(l => l.Contains(" NOTICE nova :[bouncer] ", StringComparison.Ordinal), Timeout);
+
+        Assert.EndsWith($"NOTICE nova :[bouncer] {Net} desconectada, reconectando… (último error: Closing Link: nova (K-Lined))",
+            lines[^1], StringComparison.Ordinal);
     }
 
     // ---- client commands -------------------------------------------------

@@ -157,7 +157,7 @@ public class NetworkEntryBouncerTests
     public void Save_CreatesOwnerOnlyFile()
     {
         if (OperatingSystem.IsWindows()) return;
-        string dir = Path.Combine(Path.GetTempPath(), "xcv2-netcfg-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "sexyirc-netcfg-" + Guid.NewGuid().ToString("N"));
         string path = Path.Combine(dir, "networks.json");
         try
         {
@@ -177,7 +177,7 @@ public class NetworkEntryBouncerTests
     public void Save_TightensExistingWorldReadableFile()
     {
         if (OperatingSystem.IsWindows()) return;
-        string dir = Path.Combine(Path.GetTempPath(), "xcv2-netcfg-" + Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "sexyirc-netcfg-" + Guid.NewGuid().ToString("N"));
         string path = Path.Combine(dir, "networks.json");
         try
         {

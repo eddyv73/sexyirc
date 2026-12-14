@@ -228,6 +228,9 @@ public sealed class DownstreamListener : IAsyncDisposable
     /// </summary>
     internal TimeSpan RegistrationTimeout { get; set; } = DefaultRegistrationTimeout;
 
+    /// <summary>Clock of the registration deadline; read on each accept (settable for tests).</summary>
+    internal TimeProvider Time { get; set; } = TimeProvider.System;
+
     /// <summary>Connections still handshaking or registering beyond which new ones are closed immediately.</summary>
     internal int MaxUnregisteredSessions { get; set; } = DefaultMaxUnregisteredSessions;
 
@@ -288,7 +291,7 @@ public sealed class DownstreamListener : IAsyncDisposable
                 }
 
                 var session = new DownstreamSession(tcp, _config, _certificate, _history, _state, this,
-                    RegistrationTimeout);
+                    RegistrationTimeout, Time);
                 var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 _sessions[session] = done.Task;
                 _ = RunSessionAsync(session, done, ct);

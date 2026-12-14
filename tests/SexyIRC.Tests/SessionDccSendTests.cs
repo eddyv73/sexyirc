@@ -1,3 +1,4 @@
+using SexyIRC.App.Presentation;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -446,9 +447,9 @@ public sealed class SessionDccSendTests : IDisposable
         await h.Session.DisconnectAsync();
         h.Pump();
         Exec(h, $"/dcc send bob {_path}");
-        Assert.Equal("No conectado.", h.Session.ServerBuffer.Lines[^1].Text);
+        Assert.Equal(UiText.NotConnected, h.Session.ServerBuffer.Lines[^1].Text);
         Exec(h, "/dcc chat bob");
-        Assert.Equal("No conectado.", h.Session.ServerBuffer.Lines[^1].Text);
+        Assert.Equal(UiText.NotConnected, h.Session.ServerBuffer.Lines[^1].Text);
         Assert.Empty(h.Session.DccTransfers);
     }
 

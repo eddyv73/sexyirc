@@ -10,7 +10,8 @@ public static class CommandCatalog
     public static IReadOnlyList<CommandInfo> All { get; } =
     [
         new("join", "/join #canal [clave]", "entrar a un canal", true, "j"),
-        new("part", "/part [#canal]", "salir del canal", true, "leave"),
+        new("part", "/part [#canal] [motivo]", "salir del canal", true, "leave"),
+        new("cycle", "/cycle [#canal]", "salir y volver a entrar al canal"),
         new("close", "/close", "cerrar el canal o privado", false),
         new("nick", "/nick nombre", "cambiar de apodo"),
         new("msg", "/msg destino texto", "mensaje privado"),
@@ -22,7 +23,7 @@ public static class CommandCatalog
         new("whois", "/whois nick", "ver quién es un nick"),
         new("names", "/names [#canal]", "ver los nicks de un canal"),
         new("list", "/list [filtro]", "ver la lista de canales"),
-        new("topic", "/topic [texto]", "ver o cambiar el tema"),
+        new("topic", "/topic [#canal] [texto]", "ver o cambiar el tema"),
         new("mode", "/mode [destino] [modos]", "ver o cambiar modos"),
         new("op", "/op nick…", "dar op"),
         new("deop", "/deop nick…", "quitar op"),
@@ -34,7 +35,7 @@ public static class CommandCatalog
         new("banlist", "/banlist [#canal]", "ver los bans del canal"),
         new("kickban", "/kickban nick [motivo]", "banear y echar"),
         new("invite", "/invite nick [#canal]", "invitar a un canal"),
-        new("away", "/away [motivo]", "marcarte ausente"),
+        new("away", "/away [motivo]", "marcarte ausente; sin motivo, volver"),
         new("back", "/back", "dejar de estar ausente"),
         new("ignore", "/ignore [nick|máscara]", "ignorar; sin nada, lista", false),
         new("unignore", "/unignore nick|máscara", "dejar de ignorar", false),
@@ -43,6 +44,8 @@ public static class CommandCatalog
         new("clear", "/clear", "vaciar el buffer en pantalla", false),
         new("raw", "/raw línea", "enviar una línea al servidor", true, "quote"),
         new("quit", "/quit [motivo]", "desconectar la red"),
+        new("reconnect", "/reconnect", "desconectar y volver a conectar la red", false),
+        new("server", "/server [host [puerto]]", "sin nada, reconectar; con host, conectar a otro servidor", false),
         new("connect", "/connect host [puerto] [-tls] [-nick n] [-join #c]", "conectar sin guardar la red", false),
         new("dcc", "/dcc send nick ruta | chat nick | list | close n | ip [dirección]", "archivos y chat directo (dcc)", false),
         new("script", "/script load|unload|reload|list [nombre]", "scripts en javascript", false),
@@ -54,6 +57,26 @@ public static class CommandCatalog
         All.FirstOrDefault(c => string.Equals(c.Name, verb, StringComparison.OrdinalIgnoreCase)
                                 || c.Aliases.Any(a => string.Equals(a, verb, StringComparison.OrdinalIgnoreCase)));
 
-    public static string HelpList() =>
-        $"comandos: {string.Join(", ", All.Select(c => "/" + c.Name))} · /help comando para ver uno";
+    /// <summary>The first line of /help: the handful of things a newcomer needs.</summary>
+    public const string FirstSteps =
+        "primeros pasos: /join #canal · /msg nick texto · /nick nuevo · /list · /quit · conectar: doble clic en la red";
+
+    /// <summary>The groups /help shows, in order; every command is in exactly one.</summary>
+    public static IReadOnlyList<(string Group, string[] Names)> Groups { get; } =
+    [
+        ("chat", ["msg", "query", "notice", "me", "say", "ctcp", "away", "back"]),
+        ("canal", ["join", "part", "cycle", "topic", "names", "list", "close", "clear"]),
+        ("operador", ["mode", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "kickban", "banlist", "invite"]),
+        ("red", ["nick", "whois", "reconnect", "server", "connect", "quit", "raw"]),
+        ("otros", ["ignore", "unignore", "notify", "highlight", "dcc", "script", "help"]),
+    ];
+
+    /// <summary>What /help writes: <see cref="FirstSteps"/>, then one line per group; the last one says how to see one command.</summary>
+    public static IReadOnlyList<string> HelpLines()
+    {
+        var lines = new List<string> { FirstSteps };
+        lines.AddRange(Groups.Select(g => $"{g.Group}: {string.Join(", ", g.Names.Select(n => "/" + n))}"));
+        lines[^1] += " · /help comando para ver uno";
+        return lines;
+    }
 }

@@ -29,7 +29,7 @@ public static class NumericText
             "473" => $"{a}: no puedes entrar (solo con invitación)",
             "474" => $"{a}: no puedes entrar (estás baneado)",
             "475" => $"{a}: no puedes entrar (clave incorrecta)",
-            "477" => $"{a}: necesitas un nick registrado",
+            "477" => $"{a}: necesitas un nick registrado · /msg NickServ REGISTER contraseña email; luego activa sasl en ⋯ → editar",
             "481" => "no tienes privilegios de operador de IRC",
             "482" => $"{a}: necesitas ser operador del canal",
             _ => Untranslated(m),

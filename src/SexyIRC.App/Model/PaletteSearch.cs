@@ -14,7 +14,9 @@ public sealed record PaletteActions(Action<Buffer> Open, Action<NetworkSession> 
     Action? ImportHalloy = null, bool LogOn = true, Action? ToggleLog = null, Action? OpenLogFolder = null,
     bool SoundOn = true, Action? ToggleSound = null,
     bool MircColorsOn = true, Action? ToggleMircColors = null,
-    IReadOnlyList<string>? Highlights = null, Action<string>? RemoveHighlight = null, Action? OpenNetworkList = null);
+    IReadOnlyList<string>? Highlights = null, Action<string>? RemoveHighlight = null, Action? OpenNetworkList = null,
+    bool NotificationsOn = true, Action? ToggleNotifications = null,
+    bool HideJoinPartsOn = false, Action? ToggleHideJoinParts = null);
 
 /// <summary>Builds and filters the entries of the Ctrl+K command palette. UI-free.</summary>
 public static class PaletteSearch
@@ -100,6 +102,11 @@ public static class PaletteSearch
             items.Add(Command("importar redes de Halloy", "", importHalloy));
         if (a.ToggleSound is { } toggleSound)
             items.Add(Command(a.SoundOn ? "sonido: activado" : "sonido: desactivado", a.SoundOn ? "desactivar" : "activar", toggleSound));
+        if (a.ToggleNotifications is { } toggleNotifications)
+            items.Add(Command(a.NotificationsOn ? "notificaciones: sí" : "notificaciones: no", a.NotificationsOn ? "desactivar" : "activar", toggleNotifications));
+        if (a.ToggleHideJoinParts is { } toggleJoinParts)
+            items.Add(Command(a.HideJoinPartsOn ? "ocultar entradas y salidas: sí" : "ocultar entradas y salidas: no",
+                a.HideJoinPartsOn ? "mostrarlas" : "ocultarlas", toggleJoinParts));
         if (a.ToggleMircColors is { } toggleMirc)
             items.Add(Command(a.MircColorsOn ? "colores mIRC: mostrar" : "colores mIRC: quitar", a.MircColorsOn ? "quitar" : "mostrar", toggleMirc));
         if (a.Highlights is { } highlights && a.RemoveHighlight is { } removeHighlight)

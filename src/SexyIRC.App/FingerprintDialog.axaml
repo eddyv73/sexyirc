@@ -16,6 +16,9 @@
                                      Foreground="{DynamicResource AccentBrush}"/>
             </Border>
             <TextBlock Text="¿Coincide con la que muestra el bouncer?" Foreground="{DynamicResource MutedBrush}"/>
+            <!-- Where to read the real one (on the bouncer's machine). -->
+            <SelectableTextBlock x:Name="WhereText" TextWrapping="Wrap" FontSize="12"
+                                 Foreground="{DynamicResource DecorBrush}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
                 <Button x:Name="CancelButton" Classes="tbtn" Content="[cancelar]" Click="OnCancelClick" IsCancel="True"/>
                 <Button x:Name="AcceptButton" Classes="tbtn" Click="OnAcceptClick">

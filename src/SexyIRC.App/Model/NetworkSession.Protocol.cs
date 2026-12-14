@@ -8,6 +8,9 @@ public sealed partial class NetworkSession
     private readonly WhoisCollector _whois = new();
     private CaseMapping _caseMapping = CaseMapping.Rfc1459;
 
+    /// <summary>The network's CHANTYPES (ISUPPORT) as seen by the UI: what a channel name starts with ("#&amp;" until announced).</summary>
+    public string ChannelTypes { get; private set; } = "#&";
+
     /// <summary>The network's CASEMAPPING (ISUPPORT) as seen by the UI; copied to every buffer.</summary>
     public CaseMapping CaseMapping { get => _caseMapping; private set => Set(ref _caseMapping, value); }
 
@@ -45,7 +48,12 @@ public sealed partial class NetworkSession
         c.IsupportChanged += (_, _) =>
         {
             var mapping = c.CaseMapping;
-            PostFor(c, () => ApplyCaseMapping(mapping));
+            string chanTypes = c.Isupport.ChanTypes;
+            PostFor(c, () =>
+            {
+                ApplyCaseMapping(mapping);
+                ChannelTypes = chanTypes;
+            });
         };
 
         c.ModeChanged += (_, e) =>
@@ -160,6 +168,7 @@ public sealed partial class NetworkSession
             var users = SnapshotUsers(c, e.Channel);
             PostFor(c, () =>
             {
+                if (self) ForgetChannel(e.Channel);    // never rejoined by itself after a kick
                 if (Find(e.Channel) is not { Kind: BufferKind.Channel } b) return;
                 AddLine(b, LineKind.Kick, e.Kicker, $"{e.Kicker} echó a {e.Nick}{Reason(e.Reason)}", self);
                 if (self)

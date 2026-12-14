@@ -7,7 +7,20 @@ using SexyIRC.Core.Irc;
 namespace SexyIRC.App;
 
 /// <summary>What to do with the local bouncer after writing its config.</summary>
-public enum LocalBouncerAction { None, Start, Reload }
+public enum LocalBouncerAction { None, Start, Reload, Stop }
+
+/// <summary>What <see cref="LocalBouncerManager.Refresh"/> did, and the bouncer's own error when it rejected the reload.</summary>
+public sealed record LocalBouncerRefresh(LocalBouncerAction Action, string? ReloadError = null)
+{
+    /// <summary>The line for the server buffer, or null when there is nothing to tell.</summary>
+    public string? Message(string logPath) =>
+        Action == LocalBouncerAction.Stop ? "bouncer local detenido: ya no quedan redes que lo usen"
+        : ReloadError is not null ? $"el bouncer local no aplicó los cambios ({ReloadError}); revisa {logPath}"
+        : null;
+}
+
+/// <summary>Every port of <see cref="LocalBouncerManager.FirstPort"/>–<see cref="LocalBouncerManager.LastPort"/> is taken.</summary>
+public sealed class LocalBouncerPortsBusyException(string message) : Exception(message);
 
 /// <summary>
 /// The "local bouncer" option (Linux/macOS): generates the config of an <c>sexyirc-bouncer</c> on this machine,
@@ -22,6 +35,16 @@ public sealed class LocalBouncerManager(string configDir, string binaryPath)
     private const string LoopbackAddress = "127.0.0.1";
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PortProbeTimeout = TimeSpan.FromMilliseconds(500);
+    /// <summary>How long <see cref="Refresh"/> waits for the bouncer to log the outcome of a reload.</summary>
+    internal static readonly TimeSpan ReloadOutcomeWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>Range searched for a free loopback port when the configured one is taken by another program.</summary>
+    public const int FirstPort = 6698;
+    public const int LastPort = 6710;
+
+    // Lines the bouncer writes to its log after a SIGHUP (BouncerCli / BouncerHost).
+    internal const string ReloadedMarker = "Reloaded: ";
+    internal const string ReloadFailedMarker = "sexyirc-bouncer: reload failed";
 
     /// <summary>Serialises writing the config and starting or reloading the local bouncer within the app.</summary>
     internal static readonly SemaphoreSlim ConfigLock = new(1, 1);
@@ -121,34 +144,123 @@ public sealed class LocalBouncerManager(string configDir, string binaryPath)
         : LocalBouncerAction.None;
 
     /// <summary>
-    /// Writes the config and starts or reloads the bouncer as <see cref="Decide"/> says.
+    /// Set by <see cref="EnsureStarted"/> when the configured port was taken by another program and the bouncer moved
+    /// to another one (already saved in <see cref="LocalBouncerSettings.Port"/>): the line to show the user.
     /// </summary>
+    public string? PortNotice { get; private set; }
+
+    /// <summary>
+    /// Writes the config and starts or reloads the bouncer as <see cref="Decide"/> says. Before starting it, a port
+    /// taken by another program is replaced with the first free one of <see cref="FirstPort"/>–<see cref="LastPort"/>
+    /// (see <see cref="PortNotice"/>).
+    /// </summary>
+    /// <exception cref="LocalBouncerPortsBusyException">The bouncer is not running and no port of the range is free.</exception>
     public LocalBouncerAction EnsureStarted(NetworkConfig app)
     {
+        PortNotice = null;
+        bool alive = IsProcessAlive();
+        if (!alive) PortNotice = MoveOffBusyPort(app.LocalBouncer);
         bool changed = WriteConfig(app);
-        var action = Decide(IsProcessAlive(), changed);
+        var action = Decide(alive, changed);
         if (action == LocalBouncerAction.Start) Start();
         else if (action == LocalBouncerAction.Reload) Reload();
         return action;
     }
 
     /// <summary>
-    /// After a network edit or removal: a live bouncer whose config changed is reloaded; a stopped one stays stopped
-    /// (the next local connect starts it).
+    /// Keeps <see cref="LocalBouncerSettings.Port"/> when it can be bound on 127.0.0.1; otherwise switches it to the
+    /// first free port of the range and returns the notice for the user (null when nothing changed).
     /// </summary>
-    public static LocalBouncerAction DecideRefresh(bool processAlive, bool configChanged) =>
-        processAlive && configChanged ? LocalBouncerAction.Reload : LocalBouncerAction.None;
+    internal string? MoveOffBusyPort(LocalBouncerSettings settings)
+    {
+        int old = settings.Port;
+        if (IsPortFree(old)) return null;
+        for (int port = FirstPort; port <= LastPort; port++)
+        {
+            if (port == old || !IsPortFree(port)) continue;
+            settings.Port = port;
+            return $"el puerto {old} estaba ocupado; el bouncer local usa {port}";
+        }
+        throw new LocalBouncerPortsBusyException(
+            $"el puerto {old} y los puertos {FirstPort}–{LastPort} están ocupados; cierra el programa que los usa");
+    }
 
     /// <summary>
-    /// Rewrites the config from <paramref name="app"/> and reloads the bouncer as <see cref="DecideRefresh"/> says, so
-    /// it does not keep an edited or removed network until the next connect.
+    /// After a network edit or removal: with no local network left a live bouncer is stopped (a bouncer refuses a
+    /// config without networks, so a reload would leave it connected); otherwise a live bouncer whose config changed
+    /// is reloaded. A stopped one stays stopped (the next local connect starts it).
     /// </summary>
-    public LocalBouncerAction Refresh(NetworkConfig app)
+    public static LocalBouncerAction DecideRefresh(bool processAlive, bool configChanged, bool hasNetworks = true) =>
+        !processAlive ? LocalBouncerAction.None
+        : !hasNetworks ? LocalBouncerAction.Stop
+        : configChanged ? LocalBouncerAction.Reload
+        : LocalBouncerAction.None;
+
+    /// <summary>
+    /// Rewrites the config from <paramref name="app"/> and reloads or stops the bouncer as <see cref="DecideRefresh"/>
+    /// says, so it does not keep an edited or removed network until the next connect. After a reload it waits (up to
+    /// <see cref="ReloadOutcomeWait"/>) for the bouncer to log the outcome and returns its error if it rejected it.
+    /// </summary>
+    public LocalBouncerRefresh Refresh(NetworkConfig app)
     {
         bool changed = WriteConfig(app);
-        var action = DecideRefresh(IsProcessAlive(), changed);
-        if (action == LocalBouncerAction.Reload) Reload();
-        return action;
+        bool hasNetworks = app.Networks.Any(n => n.UseLocalBouncer);
+        var action = DecideRefresh(IsProcessAlive(), changed, hasNetworks);
+        switch (action)
+        {
+            case LocalBouncerAction.Stop:
+                Stop();
+                return new LocalBouncerRefresh(action);
+            case LocalBouncerAction.Reload:
+                return new LocalBouncerRefresh(action, ReloadAndWait(ReloadOutcomeWait));
+            default:
+                return new LocalBouncerRefresh(action);
+        }
+    }
+
+    /// <summary>
+    /// Sends SIGHUP and reads what the bouncer appends to its log: null once it logs the reload as applied (or nothing
+    /// within <paramref name="wait"/>: no news is not reported as a failure), its error when it rejected the config.
+    /// </summary>
+    internal string? ReloadAndWait(TimeSpan wait)
+    {
+        long offset = LogLength();
+        Reload();
+        var sw = Stopwatch.StartNew();
+        while (true)
+        {
+            foreach (string line in LogLinesFrom(offset))
+            {
+                if (line.StartsWith(ReloadedMarker, StringComparison.Ordinal)) return null;
+                int at = line.IndexOf(ReloadFailedMarker, StringComparison.Ordinal);
+                if (at >= 0) return line[(at + "sexyirc-bouncer: ".Length)..].Trim();
+            }
+            if (sw.Elapsed >= wait) return null;
+            Thread.Sleep(50);
+        }
+    }
+
+    private long LogLength()
+    {
+        try { return File.Exists(LogPath) ? new FileInfo(LogPath).Length : 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return 0; }
+    }
+
+    /// <summary>Complete lines of the log after byte <paramref name="offset"/> (a log that shrank is read whole).</summary>
+    private List<string> LogLinesFrom(long offset)
+    {
+        try
+        {
+            if (!File.Exists(LogPath)) return [];
+            using var fs = new FileStream(LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (offset > fs.Length) offset = 0;
+            fs.Seek(offset, SeekOrigin.Begin);
+            using var reader = new StreamReader(fs);
+            string text = reader.ReadToEnd();
+            int end = text.LastIndexOf('\n');
+            return end < 0 ? [] : text[..end].Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>Polls <see cref="IsRunning"/> until it is true or <paramref name="timeout"/> passes.</summary>
@@ -321,6 +433,29 @@ public sealed class LocalBouncerManager(string configDir, string binaryPath)
     /// </summary>
     public static bool IsBouncerProcessName(string name) =>
         name.StartsWith("sexyirc-bounc", StringComparison.Ordinal);
+
+    /// <summary>Whether the bouncer could listen on 127.0.0.1:port (injectable for tests).</summary>
+    internal Func<int, bool> IsPortFree { get; init; } = CanBindLoopback;
+
+    /// <summary>Binds 127.0.0.1:port the way the bouncer's listener does, and releases it at once.</summary>
+    internal static bool CanBindLoopback(int port)
+    {
+        if (port is < 1 or > 65535) return false;
+        var listener = new TcpListener(System.Net.IPAddress.Loopback, port);
+        try
+        {
+            listener.Start();
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
 
     /// <summary>Name of the live process <c>pid</c>, or null when there is none (injectable for tests).</summary>
     internal Func<int, string?> ProcessNameOf { get; init; } = LiveProcessName;

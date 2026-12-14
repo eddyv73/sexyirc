@@ -17,6 +17,11 @@ public sealed class IrcIsupport
     public int MonitorLimit { get; private set; }
     /// <summary>ELIST=CMNTU gives "CMNTU" (upper case); empty when not announced.</summary>
     public string Elist { get; private set; } = "";
+    /// <summary>CHANTYPES: the characters a channel name can start with ("#&amp;" until announced).</summary>
+    public string ChanTypes { get; private set; } = "#&";
+
+    /// <summary>NICKLEN (or MAXNICKLEN); 0 when not announced.</summary>
+    public int NickLength { get; private set; }
     /// <summary>A valid CHANMODES arrived on this connection (the defaults do not count).</summary>
     public bool ChanModesAnnounced { get; private set; }
 
@@ -65,6 +70,12 @@ public sealed class IrcIsupport
                 case "MODES":
                     MaxModes = int.TryParse(value, out int n) && n > 0 ? n : 3;
                     break;
+                case "CHANTYPES":
+                    ChanTypes = value;
+                    break;
+                case "NICKLEN": case "MAXNICKLEN":
+                    NickLength = int.TryParse(value, out int len) && len > 0 ? len : 0;
+                    break;
                 case "CASEMAPPING":
                     CaseMapping = IrcCaseMapping.Parse(value);
                     break;
@@ -85,7 +96,9 @@ public sealed class IrcIsupport
         Monitor = false;
         MonitorLimit = 0;
         Elist = "";
+        ChanTypes = "#&";
         ChanModesAnnounced = false;
+        NickLength = 0;
     }
 
     /// <summary>The prefix char for a membership mode letter, or '\0' if it is not one.</summary>

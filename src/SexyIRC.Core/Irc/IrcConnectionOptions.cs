@@ -17,6 +17,9 @@ public sealed class IrcConnectionOptions
     public string? CertificateFingerprint { get; init; }
 
     public required string Nick { get; init; }
+
+    /// <summary>Nick tried when <see cref="Nick"/> is taken while registering (433); null or empty = the nick followed by "_".</summary>
+    public string? AltNick { get; init; }
     public string User { get; init; } = "sexyirc";
     public string RealName { get; init; } = "SexyIRC user";
 
@@ -27,7 +30,7 @@ public sealed class IrcConnectionOptions
     public string? SaslAccount { get; init; }
     public string? SaslPassword { get; init; }
 
-    /// <summary>Channels to auto-join after registration.</summary>
+    /// <summary>Channels to auto-join after registration; an entry may carry its key as <c>#canal:clave</c>.</summary>
     public IReadOnlyList<string> AutoJoinChannels { get; init; } = Array.Empty<string>();
 
     /// <summary>
@@ -42,4 +45,13 @@ public sealed class IrcConnectionOptions
     /// <summary>SOCKS5 proxy for this connection; null = direct. Only the app sets it, for direct networks.</summary>
     public Socks5Proxy? Proxy { get; init; }
     public TimeSpan ProxyTimeout { get; init; } = Socks5Client.DefaultTimeout;
+
+    /// <summary>Limit for the TCP connection and the TLS handshake together (the proxy has its own); infinite = none.</summary>
+    public TimeSpan ConnectTimeout { get; init; } = DefaultConnectTimeout;
+
+    /// <summary>Limit from the connection to RPL_WELCOME (001); infinite = none.</summary>
+    public TimeSpan RegistrationTimeout { get; init; } = DefaultRegistrationTimeout;
+
+    public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan DefaultRegistrationTimeout = TimeSpan.FromSeconds(60);
 }

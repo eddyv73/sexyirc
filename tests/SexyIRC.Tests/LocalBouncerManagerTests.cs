@@ -274,6 +274,209 @@ public class LocalBouncerManagerTests : IDisposable
         Assert.Equal(expected, LocalBouncerManager.DecideRefresh(processAlive, changed));
     }
 
+    [Theory]
+    [InlineData(true, true, LocalBouncerAction.Stop)]
+    [InlineData(true, false, LocalBouncerAction.Stop)]   // a bouncer left running by an earlier rejected reload
+    [InlineData(false, true, LocalBouncerAction.None)]
+    public void DecideRefresh_NoLocalNetworkLeft_StopsALiveBouncer(bool processAlive, bool changed, LocalBouncerAction expected)
+    {
+        Assert.Equal(expected, LocalBouncerManager.DecideRefresh(processAlive, changed, hasNetworks: false));
+    }
+
+    /// <summary>A manager whose bouncer "runs" as <see cref="RunningPid"/> until it gets SIGTERM; signals are recorded.</summary>
+    private LocalBouncerManager FakeRunning(List<(int Pid, int Signal)> signals, Action<int>? onSignal = null)
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "bouncer.pid"), RunningPid + "\n");
+        bool alive = true;
+        return new LocalBouncerManager(_dir, "/nonexistent/sexyirc-bouncer")
+        {
+            ProcessNameOf = pid => pid == RunningPid && alive ? "sexyirc-bouncer" : null,
+            Signal = (pid, sig) =>
+            {
+                signals.Add((pid, sig));
+                if (sig == LocalBouncerManager.SigTerm) alive = false;
+                onSignal?.Invoke(sig);
+            },
+        };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Refresh_LastLocalNetworkGone_StopsTheBouncer_InsteadOfReloading(bool removed)
+    {
+        var app = App();
+        var signals = new List<(int, int)>();
+        var m = FakeRunning(signals);
+        m.WriteConfig(app);
+        if (removed) app.Networks.RemoveAt(0);         // removed in the tree…
+        else app.Networks[0].UseLocalBouncer = false;  // …or switched to [directa]
+
+        var result = m.Refresh(app);
+
+        Assert.Equal(LocalBouncerAction.Stop, result.Action);
+        Assert.Equal(new[] { (RunningPid, LocalBouncerManager.SigTerm) }, signals);
+        Assert.Equal("bouncer local detenido: ya no quedan redes que lo usen", result.Message("/x/bouncer.log"));
+    }
+
+    [Fact]
+    public void Refresh_ReloadRejected_ReturnsTheBouncersError()
+    {
+        var app = App();
+        string log = Path.Combine(_dir, "bouncer.log");
+        var m = FakeRunning([], sig =>
+        {
+            if (sig == LocalBouncerManager.SigHup)
+                File.AppendAllText(log, "Reloading x\nsexyirc-bouncer: reload failed, keeping the current config: Bouncer config: boom\n");
+        });
+        m.WriteConfig(app);
+        File.WriteAllText(log, "sexyirc-bouncer: reload failed, keeping the current config: an older failure\n");
+        app.Networks[0].Autojoin = "#c";
+
+        var result = m.Refresh(app);
+
+        Assert.Equal(LocalBouncerAction.Reload, result.Action);
+        Assert.Equal("reload failed, keeping the current config: Bouncer config: boom", result.ReloadError);
+        Assert.Equal("el bouncer local no aplicó los cambios (reload failed, keeping the current config: Bouncer config: boom); " +
+                     "revisa /x/bouncer.log", result.Message("/x/bouncer.log"));
+    }
+
+    [Fact]
+    public void Refresh_ReloadApplied_HasNothingToReport()
+    {
+        var app = App();
+        string log = Path.Combine(_dir, "bouncer.log");
+        var m = FakeRunning([], sig =>
+        {
+            if (sig == LocalBouncerManager.SigHup)
+                File.AppendAllText(log, "Reloading x\n[homelab] restarting\nReloaded: added [], removed [], restarted [homelab], unchanged []\n");
+        });
+        m.WriteConfig(app);
+        app.Networks[0].Autojoin = "#c";
+
+        var result = m.Refresh(app);
+
+        Assert.Equal(new LocalBouncerRefresh(LocalBouncerAction.Reload), result);
+        Assert.Null(result.Message("/x/bouncer.log"));
+    }
+
+    /// <summary>
+    /// End to end with the real <c>sexyirc-bouncer</c>: removing the only local network stops the bouncer, which
+    /// QUITs the network, instead of a reload the bouncer would reject (it would stay connected forever).
+    /// </summary>
+    [Fact]
+    public async Task Refresh_LiveBouncer_LastNetworkRemoved_QuitsTheNetwork()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        await using var server = new Support.FakeIrcServer();
+        var timeout = TimeSpan.FromSeconds(15);
+        var m = new LocalBouncerManager(_dir, Path.Combine(AppContext.BaseDirectory, LocalBouncerManager.BinaryName));
+        var app = App();
+        app.LocalBouncer.Port = FreePort();
+        app.Networks[0] = new NetworkEntry
+        {
+            Name = "homelab", Host = "127.0.0.1", Port = server.Port, UseTls = false, UseLocalBouncer = true,
+        };
+        try
+        {
+            Assert.Equal(LocalBouncerAction.Start, m.EnsureStarted(app));
+            var conn = await server.AcceptAsync(timeout);
+            await conn.RegisterAsync();
+            Assert.True(await m.WaitUntilRunningAsync(timeout));
+
+            app.Networks.RemoveAt(0);
+            Assert.Equal(LocalBouncerAction.Stop, m.Refresh(app).Action);
+
+            await conn.ExpectAsync(l => l.StartsWith("QUIT", StringComparison.Ordinal), timeout);
+            Assert.False(m.IsProcessAlive());
+            Assert.False(File.Exists(Path.Combine(_dir, "bouncer.pid")));
+        }
+        finally
+        {
+            m.Stop();
+        }
+    }
+
+    [Fact]
+    public void MoveOffBusyPort_FreePort_IsKept()
+    {
+        var settings = new LocalBouncerSettings { Port = 6698 };
+        var m = new LocalBouncerManager(_dir, "") { IsPortFree = _ => true };
+
+        Assert.Null(m.MoveOffBusyPort(settings));
+        Assert.Equal(6698, settings.Port);
+    }
+
+    [Fact]
+    public void MoveOffBusyPort_TakenByAnotherProgram_UsesTheNextFreeOne()
+    {
+        var settings = new LocalBouncerSettings { Port = 6698 };
+        var m = new LocalBouncerManager(_dir, "") { IsPortFree = p => p != 6698 };
+
+        Assert.Equal("el puerto 6698 estaba ocupado; el bouncer local usa 6699", m.MoveOffBusyPort(settings));
+        Assert.Equal(6699, settings.Port);
+    }
+
+    [Fact]
+    public void MoveOffBusyPort_WholeRangeTaken_Throws()
+    {
+        var settings = new LocalBouncerSettings { Port = 6698 };
+        var m = new LocalBouncerManager(_dir, "") { IsPortFree = _ => false };
+
+        var e = Assert.Throws<LocalBouncerPortsBusyException>(() => m.MoveOffBusyPort(settings));
+        Assert.Contains("6698–6710", e.Message);
+        Assert.Equal(6698, settings.Port);
+    }
+
+    [Fact]
+    public void CanBindLoopback_FalseWhileAnotherSocketListens()
+    {
+        var other = new TcpListener(IPAddress.Loopback, 0);
+        other.Start();
+        try
+        {
+            int port = ((IPEndPoint)other.LocalEndpoint).Port;
+            Assert.False(LocalBouncerManager.CanBindLoopback(port));
+        }
+        finally
+        {
+            other.Stop();
+        }
+        Assert.True(LocalBouncerManager.CanBindLoopback(FreePort()));
+    }
+
+    [Fact]
+    public void EnsureStarted_PortTaken_WritesAndKeepsTheNewPort()
+    {
+        var app = App();
+        var m = new LocalBouncerManager(_dir, "/nonexistent/sexyirc-bouncer") { IsPortFree = p => p != 6698 };
+
+        Assert.Equal(LocalBouncerAction.Start, m.EnsureStarted(app));
+
+        Assert.Equal(6699, app.LocalBouncer.Port);
+        Assert.Equal(6699, BouncerConfig.Load(ConfigPath).Listen.Port);
+        Assert.Equal("el puerto 6698 estaba ocupado; el bouncer local usa 6699", m.PortNotice);
+    }
+
+    [Fact]
+    public void EnsureStarted_OwnBouncerRunning_DoesNotProbeThePort()
+    {
+        var m = FakeRunning([]);
+        var probed = new List<int>();
+        var probing = new LocalBouncerManager(_dir, "/nonexistent/sexyirc-bouncer")
+        {
+            ProcessNameOf = pid => pid == RunningPid ? "sexyirc-bouncer" : null,
+            Signal = (_, _) => { },
+            IsPortFree = p => { probed.Add(p); return false; },
+        };
+
+        probing.EnsureStarted(App());
+
+        Assert.Empty(probed);
+        Assert.Null(probing.PortNotice);
+    }
+
     [Fact]
     public void Refresh_StoppedBouncer_RewritesTheConfigWithoutStartingIt()
     {
@@ -282,7 +485,7 @@ public class LocalBouncerManagerTests : IDisposable
         m.WriteConfig(app);
         app.Networks.RemoveAt(0);                      // the local network was removed in the dialog
 
-        Assert.Equal(LocalBouncerAction.None, m.Refresh(app));
+        Assert.Equal(LocalBouncerAction.None, m.Refresh(app).Action);
         Assert.Empty(BouncerConfig.Load(ConfigPath).Networks);
         Assert.False(File.Exists(Path.Combine(_dir, "bouncer.pid")));
     }

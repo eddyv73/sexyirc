@@ -7,8 +7,8 @@ namespace SexyIRC.App;
 
 /// <summary>
 /// Add or edit one network, terminal-styled: tabs directa / bouncer local / bouncer remoto, the fields of the chosen
-/// one, the shared identity (nick, user, real name), the network's own optional identity and server password (direct
-/// only), and [cancelar] / [guardar y conectar]. Saving validates
+/// one, the commands run on connecting, the shared identity (nick, user, real name), the network's own optional identity
+/// with its alternative nick and server password (direct only), and [cancelar] / [guardar y conectar]. Saving validates
 /// (<see cref="NetworkDialogModel"/>), confirms a remote bouncer's certificate on first use, writes the identity into
 /// the config and closes with the edited copy of the network; the caller adds or updates it and connects.
 /// </summary>
@@ -52,6 +52,12 @@ public partial class NetworkDialog : Window
         NickBox.TextChanged += (_, _) => ShowSharedIdentity();
         UserBox.TextChanged += (_, _) => ShowSharedIdentity();
         RealNameBox.TextChanged += (_, _) => ShowSharedIdentity();
+        NetworkNickBox.TextChanged += (_, _) => ShowSharedIdentity();
+        ForgetFingerprintButton.Click += (_, _) =>
+        {
+            Model.ForgetFingerprint();
+            ShowFingerprint();
+        };
 
         Load();
         ShowTab(Model.Tab);
@@ -131,6 +137,8 @@ public partial class NetworkDialog : Window
         NetworkNickBox.Text = Model.NetworkNick;
         NetworkUserBox.Text = Model.NetworkUser;
         NetworkRealNameBox.Text = Model.NetworkRealName;
+        AltNickBox.Text = Model.AltNick;
+        ConnectCommandsBox.Text = Model.ConnectCommands;
         ShowFingerprint();
         ShowSharedIdentity();
     }
@@ -162,6 +170,8 @@ public partial class NetworkDialog : Window
         Model.NetworkNick = NetworkNickBox.Text ?? "";
         Model.NetworkUser = NetworkUserBox.Text ?? "";
         Model.NetworkRealName = NetworkRealNameBox.Text ?? "";
+        Model.AltNick = AltNickBox.Text ?? "";
+        Model.ConnectCommands = ConnectCommandsBox.Text ?? "";
     }
 
     /// <summary>The proxy fields only apply with the box checked.</summary>
@@ -178,9 +188,10 @@ public partial class NetworkDialog : Window
         NetworkNickBox.Watermark = NickBox.Text;
         NetworkUserBox.Watermark = UserBox.Text;
         NetworkRealNameBox.Watermark = RealNameBox.Text;
+        AltNickBox.Watermark = NetworkDialogModel.AltNickPlaceholderFor(NetworkNickBox.Text, NickBox.Text);
     }
 
-    /// <summary>The pinned fingerprint, or what happens without one.</summary>
+    /// <summary>The pinned fingerprint (with [olvidar huella] enabled), or what happens without one.</summary>
     private void ShowFingerprint()
     {
         Model.BouncerHost = BouncerHostBox.Text ?? "";
@@ -188,6 +199,7 @@ public partial class NetworkDialog : Window
         FingerprintText.Text = Model.BouncerFingerprint is { Length: > 0 } fp
             ? fp
             : "sin confirmar: se te mostrará para compararla al conectar";
+        ForgetFingerprintButton.IsEnabled = Model.CanForgetFingerprint;
     }
 
     private async void OnSaveClick(object? sender, RoutedEventArgs e)

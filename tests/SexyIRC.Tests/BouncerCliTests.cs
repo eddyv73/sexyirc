@@ -345,6 +345,177 @@ public class BouncerCliTests : IDisposable
         Assert.True(File.Exists(BouncerCertificate.PfxPath(_dir)));
     }
 
+    // ---- init / fingerprint ----------------------------------------------------
+
+    private static readonly string[] InitFlags =
+        ["--defaults", "--user", "nova", "--host", "irc.libera.chat", "--channels", "#a, b", "--sasl-account", "nova"];
+
+    private string InitPath => Path.Combine(_dir, "conf", "bouncer.json");
+
+    [Fact]
+    public void Parse_Init_WithFlags()
+    {
+        var cmd = BouncerCli.Parse(["init", "--config", "/x/b.json", "--listen", "127.0.0.1", "--listen-port", "7000",
+            "--user", "nova", "--network", "libera", "--host", "irc.libera.chat", "--port", "6667", "--no-tls",
+            "--nick", "nov", "--channels", "#a", "--no-sasl", "--force", "--defaults"]);
+
+        Assert.Equal(CliVerb.Init, cmd.Verb);
+        Assert.Equal("/x/b.json", cmd.ConfigPath);
+        Assert.Equal(new InitOptions
+        {
+            ListenAddress = "127.0.0.1", ListenPort = 7000, User = "nova", NetworkName = "libera", Host = "irc.libera.chat",
+            Port = 6667, Tls = false, Nick = "nov", Channels = "#a", SaslAccount = "", Force = true, Defaults = true,
+        }, cmd.Init);
+    }
+
+    [Theory]
+    [InlineData("init", "--port", "0")]
+    [InlineData("init", "--port", "x")]
+    [InlineData("init", "--host")]
+    [InlineData("init", "--bogus")]
+    [InlineData("fingerprint", "--host", "x")]
+    [InlineData("run", "--force")]
+    public void Parse_InitAndFingerprint_Invalid_Throws(params string[] args)
+    {
+        Assert.Throws<CliUsageException>(() => BouncerCli.Parse(args));
+    }
+
+    [Fact]
+    public void Usage_ListsInitAndFingerprint()
+    {
+        Assert.Contains("sexyirc-bouncer init", BouncerCli.Usage);
+        Assert.Contains("sexyirc-bouncer fingerprint", BouncerCli.Usage);
+        Assert.Contains("--sasl-account", BouncerCli.Usage);
+    }
+
+    [Fact]
+    public async Task Init_WithFlags_WritesPrivateConfig_CertificateAndWhatToTypeInTheApp()
+    {
+        int code = await BouncerCli.RunAsync(["init", "--config", InitPath, .. InitFlags], Console("pw1\nsasl-pw\n"),
+            CancellationToken.None);
+
+        Assert.Equal(0, code);
+        var cfg = BouncerConfig.Load(InitPath);
+        Assert.Equal("0.0.0.0", cfg.Listen.Address);
+        Assert.Equal(6697, cfg.Listen.Port);
+        Assert.Equal("nova", cfg.User);
+        Assert.True(PasswordHasher.Verify("pw1", cfg.PasswordHash));
+        Assert.DoesNotContain("pw1", File.ReadAllText(InitPath));
+        var net = Assert.Single(cfg.Networks);
+        Assert.Equal(("libera", "irc.libera.chat", 6697, true, "nova"), (net.Name, net.Host, net.Port, net.Tls, net.Nick));
+        Assert.Equal(new[] { "#a", "#b" }, net.Channels);
+        Assert.Equal(("nova", "sasl-pw"), (net.Sasl?.Account, net.Sasl?.Password));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(InitPath));
+
+        string output = _out.ToString();
+        string fingerprint = System.Text.RegularExpressions.Regex.Match(output, @"Fingerprint: (([0-9A-F]{2}:){31}[0-9A-F]{2})").Groups[1].Value;
+        Assert.NotEmpty(fingerprint);
+        Assert.Contains("[bouncer remoto]", output);
+        Assert.Contains("port:        6697", output);
+        Assert.Contains("user:        nova/libera@laptop", output);
+        Assert.Contains($"fingerprint: {fingerprint}", output);
+        Assert.True(File.Exists(BouncerCertificate.PfxPath(Path.GetDirectoryName(InitPath)!)));
+
+        _out.GetStringBuilder().Clear();
+        Assert.Equal(0, await BouncerCli.RunAsync(["fingerprint", "--config", InitPath], Console(), CancellationToken.None));
+        Assert.Equal(fingerprint, _out.ToString().Trim());
+    }
+
+    [Fact]
+    public async Task Init_AsksWhatIsMissing_OneAnswerPerLine()
+    {
+        // listen address, listen port, user, password, host, port, TLS, name, nick, channels, SASL account
+        string answers = "\n\nnova\npw\nhomelab\n6667\n\n\n\n#lobby\n\n";
+
+        int code = await BouncerCli.RunAsync(["init", "--config", InitPath], Console(answers), CancellationToken.None);
+
+        Assert.Equal(0, code);
+        var cfg = BouncerConfig.Load(InitPath);
+        Assert.Equal(("0.0.0.0", 6697, "nova"), (cfg.Listen.Address, cfg.Listen.Port, cfg.User));
+        var net = Assert.Single(cfg.Networks);
+        Assert.Equal(("homelab", "homelab", 6667, false, "nova"), (net.Name, net.Host, net.Port, net.Tls, net.Nick));
+        Assert.Equal(new[] { "#lobby" }, net.Channels);
+        Assert.Null(net.Sasl);
+        Assert.Contains("Use TLS (y/N)", _err.ToString());   // 6667 suggests plain text
+    }
+
+    [Fact]
+    public async Task Init_NoConfigGiven_WritesTheDefaultPath()
+    {
+        int code = await BouncerCli.RunAsync(["init", .. InitFlags], Console("pw\nsasl\n"), CancellationToken.None, _dir);
+
+        Assert.Equal(0, code);
+        Assert.True(File.Exists(Path.Combine(_dir, "sexyirc-bouncer", "bouncer.json")));
+    }
+
+    [Fact]
+    public async Task Init_ExistingConfig_IsKeptWithoutForce_AndForceKeepsTheCertificate()
+    {
+        Assert.Equal(0, await BouncerCli.RunAsync(["init", "--config", InitPath, .. InitFlags], Console("pw\ns\n"), CancellationToken.None));
+        string before = File.ReadAllText(InitPath);
+        byte[] cert = File.ReadAllBytes(BouncerCertificate.PfxPath(Path.GetDirectoryName(InitPath)!));
+
+        int refused = await BouncerCli.RunAsync(["init", "--config", InitPath, "--defaults", "--user", "other", "--host", "h"],
+            Console("pw2\n"), CancellationToken.None);
+
+        Assert.Equal(1, refused);
+        Assert.Contains("--force", _err.ToString());
+        Assert.Equal(before, File.ReadAllText(InitPath));
+
+        int forced = await BouncerCli.RunAsync(["init", "--config", InitPath, "--force", "--defaults", "--user", "other", "--host", "h"],
+            Console("pw2\n"), CancellationToken.None);
+
+        Assert.Equal(0, forced);
+        Assert.Equal("other", BouncerConfig.Load(InitPath).User);
+        Assert.Equal(cert, File.ReadAllBytes(BouncerCertificate.PfxPath(Path.GetDirectoryName(InitPath)!)));
+    }
+
+    [Theory]
+    [InlineData("pw\n", "--host is required")]                         // --defaults without a host
+    [InlineData("", "Bouncer password must not be empty")]
+    public async Task Init_MissingAnswers_Exit2_WritingNothing(string stdin, string expected)
+    {
+        int code = await BouncerCli.RunAsync(["init", "--config", InitPath, "--defaults", "--user", "nova"], Console(stdin),
+            CancellationToken.None);
+
+        Assert.Equal(2, code);
+        Assert.Contains(expected, _err.ToString());
+        Assert.False(File.Exists(InitPath));
+    }
+
+    [Fact]
+    public async Task Init_BadUser_Exits2()
+    {
+        int code = await BouncerCli.RunAsync(["init", "--config", InitPath, "--defaults", "--user", "no/va", "--host", "h"],
+            Console("pw\n"), CancellationToken.None);
+
+        Assert.Equal(2, code);
+        Assert.Contains("'/'", _err.ToString());
+        Assert.False(File.Exists(InitPath));
+    }
+
+    [Fact]
+    public async Task Fingerprint_WithoutCertificate_Exits1_AndCreatesNothing()
+    {
+        int code = await BouncerCli.RunAsync(["fingerprint", "--config", InitPath], Console(), CancellationToken.None);
+
+        Assert.Equal(1, code);
+        Assert.Contains("sexyirc-bouncer init", _err.ToString());
+        Assert.False(Directory.Exists(Path.GetDirectoryName(InitPath)));
+    }
+
+    [Theory]
+    [InlineData("irc.libera.chat", "libera")]
+    [InlineData("irc.oftc.net", "oftc")]
+    [InlineData("homelab", "homelab")]
+    [InlineData("chat.freenode.net", "freenode")]
+    [InlineData("192.168.1.2", "irc")]
+    public void NetworkNameFor_TakesTheTellingLabel(string host, string expected)
+    {
+        Assert.Equal(expected, BouncerInit.NetworkNameFor(host));
+    }
+
     private static BouncerConfig ValidConfig(int port) => new()
     {
         Listen = new ListenConfig { Address = "127.0.0.1", Port = 0 },

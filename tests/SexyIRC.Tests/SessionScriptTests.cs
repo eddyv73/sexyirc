@@ -434,7 +434,7 @@ public class SessionScriptTests : IAsyncLifetime
         var lobby = h.Buffer("#lobby");
         p.Execute(lobby, "/help");
         var t = h.Texts(lobby);
-        Assert.Equal(CommandCatalog.HelpList(), t[^2]);
+        Assert.Equal(CommandCatalog.HelpLines()[^1], t[^2]);
         Assert.Equal("comandos de scripts: /saluda, /x", t[^1]);
         p.Execute(lobby, "/help saluda");
         Assert.Equal("/saluda — comando de hola.js", h.Texts(lobby)[^1]);
@@ -443,14 +443,14 @@ public class SessionScriptTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Help_WithoutScriptCommands_IsOneLine()
+    public void Help_WithoutScriptCommands_IsOnlyTheCatalog()
     {
         var p = new CommandProcessor(h.Manager);
         var lobby = h.Buffer("#lobby");
         int before = lobby.Lines.Count;
         p.Execute(lobby, "/help");
-        Assert.Equal(before + 1, lobby.Lines.Count);
-        Assert.Equal(CommandCatalog.HelpList(), h.Texts(lobby)[^1]);
+        Assert.Equal(before + CommandCatalog.HelpLines().Count, lobby.Lines.Count);
+        Assert.Equal(CommandCatalog.HelpLines()[^1], h.Texts(lobby)[^1]);
     }
 
     [Fact]
