@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mac App Store build (tools/publish-appstore.sh). Signed into Contents/MacOS/sexyirc and the bundle.
+  For the store build the script adds com.apple.application-identifier and com.apple.developer.team-identifier
+  from the provisioning profile; nothing personal lives in this file.
+-->
+<plist version="1.0">
+<dict>
+  <!-- Required by the Mac App Store. -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <!-- Outgoing connections: IRC servers, SOCKS/HTTP proxies, DCC receive (connects to the sender). -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <!-- Incoming connections: DCC send and passive/reverse DCC receive listen on a TCP port. -->
+  <key>com.apple.security.network.server</key>
+  <true/>
+  <!-- Files the user picks in an open panel (Halloy's config.toml). -->
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+  <!-- DCC downloads go to ~/Downloads/SexyIRC; /dcc send can send files from ~/Downloads. -->
+  <key>com.apple.security.files.downloads.read-write</key>
+  <true/>
+  <!-- .NET's JIT (only enforced under the hardened runtime; harmless and expected for .NET apps). -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>

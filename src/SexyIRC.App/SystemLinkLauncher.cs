@@ -3,7 +3,10 @@ using SexyIRC.App.Model;
 
 namespace SexyIRC.App;
 
-/// <summary>Opens links with the operating system's own program, without a shell.</summary>
+/// <summary>
+/// Opens links with the operating system: NSWorkspace on macOS (no helper program, so it also works in the App
+/// Sandbox), otherwise the system's opener without a shell.
+/// </summary>
 public sealed class SystemLinkLauncher : ILinkLauncher
 {
     public bool Open(Uri uri)
@@ -11,7 +14,8 @@ public sealed class SystemLinkLauncher : ILinkLauncher
         try
         {
             if (LinkPolicy.ToUri(uri.OriginalString) is null) return false;
-            string program = OperatingSystem.IsMacOS() ? "open" : OperatingSystem.IsWindows() ? "explorer.exe" : "xdg-open";
+            if (OperatingSystem.IsMacOS()) return Mac.MacWorkspace.OpenUrl(Argument(uri, windows: false));
+            string program = OperatingSystem.IsWindows() ? "explorer.exe" : "xdg-open";
             var psi = new ProcessStartInfo(program) { UseShellExecute = false };
             psi.ArgumentList.Add(Argument(uri, OperatingSystem.IsWindows()));   // no shell: the URL is a single argument
             using var process = Process.Start(psi);

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Avalonia.Threading;
 using SexyIRC.App.Model;
@@ -37,7 +38,9 @@ public partial class MainWindow : Window
 
     private MainWindow(NetworkConfig config)
         : this(Build(config), config, autoConnect: true,
-            halloyConfigPath: HalloyImporter.DefaultConfigPath, launcher: new SystemLinkLauncher()) { }
+            // In the App Sandbox Halloy's folder cannot be read: the palette asks for its config.toml instead.
+            halloyConfigPath: AppSandbox.IsActive ? null : HalloyImporter.DefaultConfigPath, launcher: new SystemLinkLauncher(),
+            pickHalloyConfig: AppSandbox.IsActive) { }
 
     // The real sessions, with the user's scripts already loaded: the public ctor connects when the window opens, and
     // the first connection's events must reach them (a chained ctor cannot run anything before that ctor's body).
@@ -63,8 +66,12 @@ public partial class MainWindow : Window
     /// Halloy import (the real app passes <see cref="HalloyImporter.DefaultConfigPath"/>).
     /// </param>
     /// <param name="launcher">Opens the URLs clicked in the buffer. Null: nothing is ever opened (the real app passes <see cref="SystemLinkLauncher"/>).</param>
+    /// <param name="pickHalloyConfig">
+    /// The palette always offers the Halloy import and asks for the config.toml with a file picker (the App Sandbox
+    /// build, where <paramref name="halloyConfigPath"/> is null because Halloy's folder is out of reach).
+    /// </param>
     public MainWindow(SessionManager sessions, NetworkConfig config, Action<NetworkConfig>? save = null, bool autoConnect = false,
-        string? halloyConfigPath = null, ILinkLauncher? launcher = null)
+        string? halloyConfigPath = null, ILinkLauncher? launcher = null, bool pickHalloyConfig = false)
     {
         InitializeComponent();
         Sessions = sessions;
@@ -108,17 +115,19 @@ public partial class MainWindow : Window
             EditNetwork: s => _ = Guard("Editar red", () => OpenNetworkDialogAsync(s)),
             SetAccent: ApplyAccent,
             InsertCommand: Prompt.SetInput);
-        Action importHalloy = () => _ = Guard("Importar redes de Halloy", () =>
-        {
-            HalloyImporter.ImportCommand(sessions, _config, halloyConfigPath!, _save);
-            return Task.CompletedTask;
-        });
+        Action importHalloy = pickHalloyConfig
+            ? () => _ = Guard("Importar redes de Halloy", () => HalloyImporter.ImportPickedAsync(sessions, _config, PickHalloyConfigAsync, _save))
+            : () => _ = Guard("Importar redes de Halloy", () =>
+            {
+                HalloyImporter.ImportCommand(sessions, _config, halloyConfigPath!, _save);
+                return Task.CompletedTask;
+            });
         // "importar redes de Halloy" is offered while a Halloy config exists.
         Palette.Source = query => PaletteSearch.Search(sessions, query,
             actions with
             {
                 OpenNetworkList = OpenNetworkList,
-                ImportHalloy = halloyConfigPath is not null && File.Exists(halloyConfigPath) ? importHalloy : null,
+                ImportHalloy = pickHalloyConfig || (halloyConfigPath is not null && File.Exists(halloyConfigPath)) ? importHalloy : null,
                 LogOn = _config.Log,
                 SoundOn = _config.Sound,
                 ToggleSound = ToggleSound,
@@ -215,6 +224,18 @@ public partial class MainWindow : Window
     }
 
     public SessionManager Sessions { get; }
+
+    // The user picks Halloy's config.toml (in the sandbox the picker grants access to just that file); null: cancelled.
+    private async Task<Stream?> PickHalloyConfigAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Elige config.toml de Halloy (~/Library/Application Support/halloy; ⌘⇧G para ir a una ruta)",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Configuración de Halloy") { Patterns = ["*.toml"] }],
+        });
+        return files.Count == 0 ? null : await files[0].OpenReadAsync();
+    }
 
     private void ToggleSound()
     {

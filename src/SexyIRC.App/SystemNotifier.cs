@@ -10,6 +10,8 @@ namespace SexyIRC.App;
 /// text are never parsed by a shell or spliced into a script: macOS gets them as <c>osascript</c> arguments (read
 /// with <c>on run argv</c>), Linux as <c>notify-send</c> arguments after <c>--</c>, Windows as environment variables
 /// that a fixed PowerShell script puts into the toast XML as text nodes. A missing tool turns notifications off quietly.
+/// In the App Sandbox (Mac App Store build) no helper program may be started, so macOS uses Notification Center's own
+/// API there (<see cref="Mac.MacUserNotifications"/>, which asks for permission the first time).
 /// </summary>
 public sealed class SystemNotifier : IDesktopNotifier
 {
@@ -30,12 +32,24 @@ public sealed class SystemNotifier : IDesktopNotifier
 
     private volatile bool _unavailable;
 
+    /// <summary>How notifications are shown on this system.</summary>
+    public enum Backend { MacUserNotifications, OsaScript, WindowsToast, NotifySend }
+
+    /// <summary>The backend for an OS; macOS uses Notification Center's API when sandboxed and in an app bundle.</summary>
+    internal static Backend Choose(bool macOS, bool windows, bool sandboxed, bool inAppBundle) =>
+        macOS ? (sandboxed && inAppBundle ? Backend.MacUserNotifications : Backend.OsaScript)
+        : windows ? Backend.WindowsToast
+        : Backend.NotifySend;
+
+    private readonly Lazy<Backend> _backend = new(() => Choose(OperatingSystem.IsMacOS(), OperatingSystem.IsWindows(),
+        AppSandbox.IsActive, OperatingSystem.IsMacOS() && AppSandbox.IsActive && Mac.ObjC.InAppBundle()));
+
     public void Notify(string title, string body)
     {
         if (_unavailable) return;
         title = Clean(title);
         body = Clean(body);
-        Task.Run(() => Show(title, body));
+        Task.Run(() => ShowAsync(title, body));
     }
 
     // No control characters (a NUL cannot go in an argument; newlines are already spaces).
@@ -46,12 +60,18 @@ public sealed class SystemNotifier : IDesktopNotifier
         return sb.ToString();
     }
 
-    private void Show(string title, string body)
+    private async Task ShowAsync(string title, string body)
     {
         try
         {
+            var backend = _backend.Value;
+            if (backend == Backend.MacUserNotifications && OperatingSystem.IsMacOS())
+            {
+                await Mac.MacUserNotifications.ShowAsync(title, body).ConfigureAwait(false);
+                return;
+            }
             ProcessStartInfo psi;
-            if (OperatingSystem.IsMacOS())
+            if (backend == Backend.OsaScript)
             {
                 // The title ("SexyIRC · …") comes first, so osascript's option parsing stops before the body.
                 psi = Start("osascript");
@@ -60,7 +80,7 @@ public sealed class SystemNotifier : IDesktopNotifier
                 psi.ArgumentList.Add(title);
                 psi.ArgumentList.Add(body);
             }
-            else if (OperatingSystem.IsWindows())
+            else if (backend == Backend.WindowsToast)
             {
                 psi = Start("powershell.exe");
                 foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand" })
