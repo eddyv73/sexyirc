@@ -13,7 +13,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/binario"
 APP_PROJECT="$ROOT/src/SexyIRC.App/SexyIRC.App.csproj"
-VERSION="0.3.0"
+VERSION="0.4.0"
 
 STAGING="$(mktemp -d)"
 trap 'rm -rf "$STAGING"' EXIT
