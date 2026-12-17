@@ -180,14 +180,43 @@ public static class HalloyImporter
         return Run(sessions, config, path, save, log, startup: false);
     }
 
+    /// <summary>
+    /// The palette's "importar redes de Halloy" in the App Sandbox, where Halloy's folder is out of reach: the user picks
+    /// config.toml (<paramref name="pick"/> opens it, null when the picker was cancelled: nothing happens) and its
+    /// servers are imported as by <see cref="ImportCommand"/>; a file that cannot be read is told in the active buffer.
+    /// </summary>
+    public static async Task<HalloyImportResult?> ImportPickedAsync(SessionManager sessions, NetworkConfig config,
+        Func<Task<Stream?>> pick, Action<NetworkConfig> save, Action<string, Exception>? log = null)
+    {
+        string text;
+        try
+        {
+            await using var stream = await pick();
+            if (stream is null) return null;
+            using var reader = new StreamReader(stream);
+            text = await reader.ReadToEndAsync();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            (log ?? CrashLog.Write)("Importar redes de Halloy", e);
+            Report(sessions, [$"No se pudo leer la configuración de Halloy: {e.Message}"]);
+            return null;
+        }
+        return Run(sessions, config, () => text, save, log, startup: false);
+    }
+
     private static HalloyImportResult? Run(SessionManager sessions, NetworkConfig config, string path,
+        Action<NetworkConfig> save, Action<string, Exception>? log, bool startup) =>
+        Run(sessions, config, () => File.ReadAllText(path), save, log, startup);
+
+    private static HalloyImportResult? Run(SessionManager sessions, NetworkConfig config, Func<string> read,
         Action<NetworkConfig> save, Action<string, Exception>? log, bool startup)
     {
         log ??= CrashLog.Write;
         HalloyImportResult result;
         try
         {
-            result = Import(File.ReadAllText(path), config);
+            result = Import(read(), config);
         }
         catch (Exception e) when (e is HalloyImportException or IOException or UnauthorizedAccessException)
         {

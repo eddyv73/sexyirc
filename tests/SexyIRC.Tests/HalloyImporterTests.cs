@@ -379,6 +379,75 @@ public class HalloyImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportPicked_ImportsThePickedFile()
+    {
+        var cfg = Empty();
+        cfg.Networks.Add(new NetworkEntry { Name = "n" });
+        var sessions = Sessions(cfg);
+        var target = sessions.Sessions[0].ServerBuffer;
+        sessions.Active = target;
+
+        var r = await HalloyImporter.ImportPickedAsync(sessions, cfg,
+            () => Task.FromResult<Stream?>(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Fixture))), _ => _saves++, Log);
+
+        Assert.NotNull(r);
+        Assert.Equal(["n", "liberachat", "znc-one", "znc-two"], cfg.Networks.Select(n => n.Name));
+        Assert.Contains("Importadas 3 redes de Halloy: liberachat, znc-one, znc-two", Lines(target));
+        Assert.True(cfg.HalloyImported);
+    }
+
+    [Fact]
+    public async Task ImportPicked_Cancelled_DoesNothing()
+    {
+        var cfg = Empty();
+        cfg.Networks.Add(new NetworkEntry { Name = "n" });
+        var sessions = Sessions(cfg);
+        var target = sessions.Sessions[0].ServerBuffer;
+        sessions.Active = target;
+        int before = target.Lines.Count;
+
+        Assert.Null(await HalloyImporter.ImportPickedAsync(sessions, cfg, () => Task.FromResult<Stream?>(null), _ => _saves++, Log));
+
+        Assert.Equal(before, target.Lines.Count);
+        Assert.Single(cfg.Networks);
+        Assert.False(cfg.HalloyImported);
+        Assert.Equal(0, _saves);
+    }
+
+    [Fact]
+    public async Task ImportPicked_UnreadableFile_ShowsTheErrorAndLogs()
+    {
+        var cfg = Empty();
+        cfg.Networks.Add(new NetworkEntry { Name = "n" });
+        var sessions = Sessions(cfg);
+        var target = sessions.Sessions[0].ServerBuffer;
+        sessions.Active = target;
+
+        Assert.Null(await HalloyImporter.ImportPickedAsync(sessions, cfg,
+            () => throw new UnauthorizedAccessException("sin permiso"), _ => _saves++, Log));
+
+        Assert.Contains("No se pudo leer la configuración de Halloy: sin permiso", Lines(target));
+        Assert.Single(_logged);
+        Assert.Single(cfg.Networks);
+    }
+
+    [Fact]
+    public async Task ImportPicked_UnparsableFile_ShowsTheError()
+    {
+        var cfg = Empty();
+        cfg.Networks.Add(new NetworkEntry { Name = "n" });
+        var sessions = Sessions(cfg);
+        var target = sessions.Sessions[0].ServerBuffer;
+        sessions.Active = target;
+
+        await HalloyImporter.ImportPickedAsync(sessions, cfg,
+            () => Task.FromResult<Stream?>(new MemoryStream("[servers.x\n"u8.ToArray())), _ => _saves++, Log);
+
+        Assert.Contains(Lines(target), l => l.StartsWith("No se pudo leer la configuración de Halloy", StringComparison.Ordinal));
+        Assert.Single(cfg.Networks);
+    }
+
+    [Fact]
     public void ImportCommand_MissingConfig_ShowsTheError()
     {
         var cfg = Empty();
