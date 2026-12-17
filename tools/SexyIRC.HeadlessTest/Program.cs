@@ -33,6 +33,7 @@ try
         ReadmeAssets.Render(screenshots, frames);
         return;
     }
+    if (args is ["--appstore", var appStoreDir]) { AppStoreAssets.Render(appStoreDir); return; }
     if (args is ["--journey", var journeyDir])
     {
         Journey.Run(journeyDir);
