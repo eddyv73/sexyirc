@@ -86,7 +86,7 @@ internal static class Journey
         sessions.Active = net.Buffers.First(b => b.Name == "#ayuda");
 
         // 5. Say something; the bot answers with a mention.
-        Type(window, "hola, alguien sabe configurar el bouncer?");
+        Type(window, "hola, alguien sabe configurar los scripts?");
         Pump(null, 1800);
         Step("mensaje-y-mencion", window, sessions, "escribió un mensaje en #ayuda");
 
@@ -347,7 +347,7 @@ internal sealed class MiniIrcd : IDisposable
                         {
                             string me = nick!;
                             _ = Task.Delay(700).ContinueWith(_ =>
-                                c.Send($":bob!bob@prueba.net PRIVMSG {target} :{me}: mira /help, y la guía del bouncer en docs/bouncer.md"));
+                                c.Send($":bob!bob@prueba.net PRIVMSG {target} :{me}: mira /help, y la guía de scripts en docs/scripts.md"));
                         }
                         else if (target.Equals("ana", StringComparison.OrdinalIgnoreCase))
                         {

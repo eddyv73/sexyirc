@@ -1,7 +1,7 @@
-namespace SexyIRC.Core.Bouncer;
+namespace SexyIRC.Core.IO;
 
 /// <summary>
-/// Owner-only permissions for bouncer data (config, certificate, state, history): directories 700 and
+/// Owner-only permissions for private app data (logs, DCC downloads, settings): directories 700 and
 /// files 600 on Unix. On Windows the default ACLs apply.
 /// </summary>
 public static class OwnerOnly

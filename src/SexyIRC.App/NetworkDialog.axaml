@@ -7,7 +7,7 @@
         CanResize="False" ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource MenuBgBrush}">
-    <!-- › agregar red [Esc] / [directa] [bouncer local] [bouncer remoto] / fields / identidad / identidad de esta red / [cancelar] [guardar y conectar] -->
+    <!-- › agregar red [Esc] / fields / identidad / identidad de esta red / [cancelar] [guardar y conectar] -->
     <Border BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1">
         <DockPanel>
             <Border DockPanel.Dock="Top" Padding="18,12"
@@ -18,15 +18,6 @@
                                Foreground="{DynamicResource TextStrongBrush}" FontWeight="Medium"/>
                     <Border Grid.Column="3" Classes="kbd"><TextBlock Text="Esc"/></Border>
                 </Grid>
-            </Border>
-
-            <Border DockPanel.Dock="Top" Padding="18,0"
-                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-                <StackPanel Orientation="Horizontal" Spacing="18">
-                    <Button x:Name="DirectTab" Classes="ttab" Content="[directa]"/>
-                    <Button x:Name="LocalTab" Classes="ttab" Content="[bouncer local]"/>
-                    <Button x:Name="RemoteTab" Classes="ttab" Content="[bouncer remoto]"/>
-                </StackPanel>
             </Border>
 
             <Border DockPanel.Dock="Bottom" Padding="18,12"
@@ -43,7 +34,7 @@
                 </Grid>
             </Border>
 
-            <!-- Grows with the tab up to the window's MaxHeight, then scrolls (the direct tab with every field). -->
+            <!-- Grows up to the window's MaxHeight, then scrolls. -->
             <ScrollViewer x:Name="FieldsScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="18,14,18,16" Spacing="8">
                 <!-- Only when adding: fills server, port and tls of a well-known network. -->
@@ -57,7 +48,7 @@
                     <TextBox Grid.Column="1" x:Name="NameBox" Classes="tfield" Watermark="homelab"/>
                 </Grid>
 
-                <!-- Direct and local bouncer: the IRC server itself. -->
+                <!-- The IRC server itself. -->
                 <StackPanel x:Name="ServerPanel" Spacing="8">
                     <Grid ColumnDefinitions="128,*,12,Auto,8,72">
                         <TextBlock Classes="flabel" Text="servidor"/>
@@ -82,14 +73,14 @@
                     </Grid>
                 </StackPanel>
 
-                <!-- Direct only: the server password (PASS, e.g. a ZNC login). -->
+                <!-- The server password (PASS, e.g. a ZNC login). -->
                 <Grid x:Name="ServerPasswordRow" ColumnDefinitions="128,*">
                     <TextBlock Classes="flabel" Text="contraseña"/>
                     <TextBox Grid.Column="1" x:Name="ServerPasswordBox" Classes="tfield" PasswordChar="•"
                              Watermark="del servidor (opcional)"/>
                 </Grid>
 
-                <!-- Direct only: SOCKS5 proxy (DCC is off on a proxied network). -->
+                <!-- SOCKS5 proxy (DCC is off on a proxied network). -->
                 <StackPanel x:Name="ProxyPanel" Spacing="8">
                     <CheckBox x:Name="ProxyCheck" Classes="tcheck" Content="proxy socks5" Margin="128,0,0,0"/>
                     <Grid x:Name="ProxyHostRow" ColumnDefinitions="128,*,12,Auto,8,72">
@@ -107,49 +98,7 @@
                                Foreground="{DynamicResource DecorBrush}"/>
                 </StackPanel>
 
-                <!-- Local bouncer: its state and the stop button. -->
-                <Border x:Name="LocalPanel" Margin="0,4,0,0" Padding="12,10" CornerRadius="3"
-                        Background="{DynamicResource StatusBgBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                    <StackPanel Spacing="8">
-                        <Grid ColumnDefinitions="Auto,8,*,Auto">
-                            <Ellipse x:Name="LocalDot" Width="6" Height="6" VerticalAlignment="Center"
-                                     Fill="{DynamicResource DecorBrush}"/>
-                            <TextBlock Grid.Column="2" x:Name="LocalStatusText" Text="detenido" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource RowTextBrush}"/>
-                            <Button Grid.Column="3" x:Name="StopLocalButton" Classes="tbtn" Content="[detener]"/>
-                        </Grid>
-                        <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MutedBrush}"
-                                   Text="El bouncer local sigue conectado aunque cierres SexyIRC, pero no mientras la computadora está dormida."/>
-                    </StackPanel>
-                </Border>
-
-                <!-- Remote bouncer: where it is, the login and the pinned certificate. -->
-                <StackPanel x:Name="RemotePanel" Spacing="8">
-                    <Grid ColumnDefinitions="128,*,12,Auto,8,72">
-                        <TextBlock Classes="flabel" Text="bouncer"/>
-                        <TextBox Grid.Column="1" x:Name="BouncerHostBox" Classes="tfield" Watermark="pi.example.lan"/>
-                        <TextBlock Grid.Column="3" Classes="flabel" Text="puerto"/>
-                        <TextBox Grid.Column="5" x:Name="BouncerPortBox" Classes="tfield"/>
-                    </Grid>
-                    <Grid ColumnDefinitions="128,*">
-                        <TextBlock Classes="flabel" Text="usuario"/>
-                        <TextBox Grid.Column="1" x:Name="BouncerUserBox" Classes="tfield" Watermark="usuario/red@cliente"/>
-                    </Grid>
-                    <Grid ColumnDefinitions="128,*">
-                        <TextBlock Classes="flabel" Text="contraseña"/>
-                        <TextBox Grid.Column="1" x:Name="BouncerPasswordBox" Classes="tfield" PasswordChar="•"/>
-                    </Grid>
-                    <Grid ColumnDefinitions="128,*,12,Auto">
-                        <TextBlock Classes="flabel" Text="huella" VerticalAlignment="Top"/>
-                        <TextBlock Grid.Column="1" x:Name="FingerprintText" TextWrapping="Wrap" FontSize="12"
-                                   VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
-                        <!-- Drops the pinned certificate (on save): the next connection asks again, as on first use. -->
-                        <Button Grid.Column="3" x:Name="ForgetFingerprintButton" Classes="tbtn" Content="[olvidar huella]"
-                                VerticalAlignment="Top"/>
-                    </Grid>
-                </StackPanel>
-
-                <!-- Every mode: commands run once connected (through a bouncer they still reach the network). -->
+                <!-- Commands run once connected. -->
                 <Grid ColumnDefinitions="128,*">
                     <TextBlock Classes="flabel" Text="al conectar" VerticalAlignment="Top" Margin="0,6,0,0"/>
                     <TextBox Grid.Column="1" x:Name="ConnectCommandsBox" Classes="tfield" AcceptsReturn="True"
@@ -172,7 +121,7 @@
                     <TextBox Grid.Column="5" x:Name="RealNameBox" Classes="tfield"/>
                 </Grid>
 
-                <!-- Direct only: this network's own identity; empty fields use the shared one (shown as placeholders). -->
+                <!-- This network's own identity; empty fields use the shared one (shown as placeholders). -->
                 <StackPanel x:Name="NetworkIdentityPanel" Spacing="8">
                     <Grid ColumnDefinitions="Auto,10,*" Margin="0,8,0,0">
                         <TextBlock Classes="section" Margin="0" Text="identidad de esta red (opcional)"/>

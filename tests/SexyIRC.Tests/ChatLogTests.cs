@@ -1,5 +1,5 @@
 using SexyIRC.App.Model;
-using SexyIRC.Core.Bouncer;
+using SexyIRC.Core.IO;
 using Buffer = SexyIRC.App.Model.Buffer;
 
 namespace SexyIRC.Tests;

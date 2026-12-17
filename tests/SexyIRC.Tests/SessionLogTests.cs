@@ -64,7 +64,7 @@ public class SessionLogTests : IDisposable
     }
 
     [Fact]
-    public async Task BouncerReplay_AlreadyInLog_IsDropped()
+    public async Task HistoryReplay_AlreadyInLog_IsDropped()
     {
         var pre = new ChatLog(_root, TimeZoneInfo.Utc);
         pre.Append("homelab", "#lobby", new BufferLine(new(2026, 10, 28, 11, 59, 30, TimeSpan.Zero),

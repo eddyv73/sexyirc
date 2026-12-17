@@ -159,7 +159,7 @@
         <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
     </Style>
 
-    <!-- Dialog fields (network dialog, fingerprint): a bordered text box on the window background. -->
+    <!-- Dialog fields (network dialog): a bordered text box on the window background. -->
     <Style Selector="TextBox.tfield">
         <Setter Property="Background" Value="{DynamicResource BgBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
@@ -265,7 +265,7 @@
         <Setter Property="Foreground" Value="{DynamicResource TextStrongBrush}"/>
     </Style>
 
-    <!-- Dialog tabs: "[directa] [bouncer local] [bouncer remoto]"; the chosen one in the accent colour. -->
+    <!-- Tabs: "[usuarios] [nombre]"; the chosen one in the accent colour. -->
     <Style Selector="Button.ttab">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0,0,0,2"/>

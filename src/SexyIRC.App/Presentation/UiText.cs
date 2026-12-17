@@ -46,23 +46,20 @@ public static class UiText
         _ => ("", b.Name),
     };
 
+    /// <summary>Where a network connects, for the network list: "host:port", "host:port · socks5" through a proxy.</summary>
+    public static string NetworkListServer(NetworkEntry e) =>
+        $"{e.Host}:{e.Port}" + (e.UseProxy ? " · socks5" : "");
+
     /// <summary>
-    /// Right-hand note of a network row: "bnc" or "directo" when connected ("· N" buffers added when the row is
+    /// Right-hand note of a network row: "directo" when connected ("· N" buffers added when the row is
     /// collapsed), "conectando…", "error" or "desconectado".
     /// </summary>
-    /// <summary>Where a network connects, for the network list: "host:port", "bnc host:port" or "bouncer local · host".</summary>
-    public static string NetworkListServer(NetworkEntry e) =>
-        e.UseLocalBouncer ? $"bouncer local · {e.Host}"
-        : e.ViaBouncer ? $"bnc {e.BouncerHost}:{e.BouncerPort}"
-        : $"{e.Host}:{e.Port}" + (e.UseProxy ? " · socks5" : "");
-
-    public static string NetworkNote(SessionState state, string via, bool collapsed, int buffers)
+    public static string NetworkNote(SessionState state, bool collapsed, int buffers)
     {
         switch (state)
         {
             case SessionState.Connected:
-                string kind = via.StartsWith("bnc", StringComparison.Ordinal) ? "bnc" : "directo";
-                return collapsed && buffers > 0 ? $"{kind} · {buffers}" : kind;
+                return collapsed && buffers > 0 ? $"directo · {buffers}" : "directo";
             case SessionState.Connecting:
                 return "conectando…";
             case SessionState.Failed:
@@ -72,23 +69,16 @@ public static class UiText
         }
     }
 
-    /// <summary>Status-bar connection text: "bouncer local 127.0.0.1:6698", "bouncer &lt;host&gt;" or "directo".</summary>
-    public static string Connection(string via, int localBouncerPort) =>
-        via == "bnc local" ? $"bouncer local 127.0.0.1:{localBouncerPort.ToString(CultureInfo.InvariantCulture)}"
-        : via.StartsWith("bnc ", StringComparison.Ordinal) ? $"bouncer {via[4..]}"
-        : "directo";
-
-    /// <summary>"lag 12ms", "lag bnc 12ms" through a bouncer, "lag —" when unknown.</summary>
-    public static string Lag(TimeSpan? lag, string via)
+    /// <summary>"lag 12ms", "lag —" when unknown.</summary>
+    public static string Lag(TimeSpan? lag)
     {
         if (lag is not { } l) return "lag —";
-        string ms = ((long)Math.Round(l.TotalMilliseconds)).ToString(CultureInfo.InvariantCulture);
-        return via.StartsWith("bnc", StringComparison.Ordinal) ? $"lag bnc {ms}ms" : $"lag {ms}ms";
+        return $"lag {((long)Math.Round(l.TotalMilliseconds)).ToString(CultureInfo.InvariantCulture)}ms";
     }
 
-    /// <summary>"TLS · UTF-8" (always through a bouncer), "sin TLS · UTF-8" for a plain direct connection.</summary>
-    public static string Transport(bool viaBouncer, bool useTls) =>
-        viaBouncer || useTls ? "TLS · UTF-8" : "sin TLS · UTF-8";
+    /// <summary>"TLS · UTF-8", "sin TLS · UTF-8" for a plain connection.</summary>
+    public static string Transport(bool useTls) =>
+        useTls ? "TLS · UTF-8" : "sin TLS · UTF-8";
 
     /// <summary>Status-bar entry of a buffer: ("1:#lobby", "*") when active, ("2:#dev", "+2") with unread lines.</summary>
     public static (string Label, string Suffix) BufferTab(int oneBased, Buffer b, bool active)
@@ -114,16 +104,16 @@ public static class UiText
 
     public static string Clock(DateTimeOffset localTime) => localTime.ToString("HH:mm", CultureInfo.InvariantCulture);
 
-    /// <summary>"3 líneas del bouncer desde 00:41" (singular for one line; no time when unknown).</summary>
+    /// <summary>"3 líneas de historial desde 00:41" (singular for one line; no time when unknown).</summary>
     public static string HistoryDetail(int count, DateTimeOffset? sinceLocal)
     {
-        string lines = count == 1 ? "1 línea del bouncer" : $"{count.ToString(CultureInfo.InvariantCulture)} líneas del bouncer";
+        string lines = count == 1 ? "1 línea de historial" : $"{count.ToString(CultureInfo.InvariantCulture)} líneas de historial";
         return sinceLocal is { } s ? $"{lines} desde {Clock(s)}" : lines;
     }
 
-    /// <summary>Collapsed history: "── 3 líneas del bouncer · " (followed by the [mostrar] link).</summary>
+    /// <summary>Collapsed history: "── 3 líneas de historial · " (followed by the [mostrar] link).</summary>
     public static string HistoryCollapsed(int count) =>
-        $"── {(count == 1 ? "1 línea" : $"{count.ToString(CultureInfo.InvariantCulture)} líneas")} del bouncer · ";
+        $"── {(count == 1 ? "1 línea" : $"{count.ToString(CultureInfo.InvariantCulture)} líneas")} de historial · ";
 
     /// <summary>Asked before a network and its saved settings are removed.</summary>
     public static string RemoveNetworkQuestion(string network) =>

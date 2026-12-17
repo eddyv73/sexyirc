@@ -9,8 +9,8 @@ namespace SexyIRC.Tests;
 /// <summary>Import of Halloy's config.toml. Fixtures only: never the user's real Halloy file (fake hosts and passwords).</summary>
 public class HalloyImporterTests : IDisposable
 {
-    // The real-world shape: a SASL TLS server with the invalid-cert flag and channels, two ZNC servers on the same
-    // bouncer (no TLS, user "admin/<net>", server password), a commented-out server, and keys SexyIRC does not know.
+    // The real-world shape: a SASL TLS server with the invalid-cert flag and channels, two networks on the same
+    // ZNC (no TLS, user "admin/<net>", server password), a commented-out server, and keys SexyIRC does not know.
     private const string Fixture = """
         theme = "ferra"
 
@@ -114,8 +114,6 @@ public class HalloyImporterTests : IDisposable
 
         Assert.All(r.Added, n =>
         {
-            Assert.False(n.UseLocalBouncer);
-            Assert.False(n.ViaBouncer);
             Assert.False(n.AutoConnect);
         });
     }
@@ -242,19 +240,6 @@ public class HalloyImporterTests : IDisposable
         Assert.Equal("globalnick", o.Nick);
         Assert.Equal("globaluser", o.User);
         Assert.Equal("Global Name", o.RealName);
-        Assert.Null(o.ServerPassword);
-    }
-
-    [Fact]
-    public void ToConnectionOptions_ViaBouncer_IgnoresServerPasswordAndPerNetworkIdentity()
-    {
-        var o = new NetworkEntry
-        {
-            Name = "n", ViaBouncer = true, BouncerHost = "pi.example", BouncerUser = "k/n", BouncerPassword = "pw",
-            Nick = "netnick", ServerPassword = "fake-pw",
-        }.ToConnectionOptions(Empty());
-
-        Assert.Equal("globalnick", o.Nick);
         Assert.Null(o.ServerPassword);
     }
 

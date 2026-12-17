@@ -13,8 +13,8 @@ public class BufferSearchTests
     [Fact]
     public void Matches_LinesContainingTerm_IgnoringCase()
     {
-        var rows = new List<BufferRow> { L("el Bouncer anda"), new LiveRow(), L("nada"), L("bouncer bouncer"), L("saluda", LineKind.Action, "bouncer") };
-        Assert.Equal([0, 3, 4], BufferSearch.Matches(rows, "BOUNCER"));
+        var rows = new List<BufferRow> { L("el Replay anda"), new LiveRow(), L("nada"), L("replay replay"), L("saluda", LineKind.Action, "replay") };
+        Assert.Equal([0, 3, 4], BufferSearch.Matches(rows, "REPLAY"));
         Assert.Empty(BufferSearch.Matches(rows, ""));
         Assert.Empty(BufferSearch.Matches(rows, "   "));
     }

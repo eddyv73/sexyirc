@@ -1,71 +1,48 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using SexyIRC.App.Presentation;
 
 namespace SexyIRC.App;
 
 /// <summary>
-/// Add or edit one network, terminal-styled: tabs directa / bouncer local / bouncer remoto, the fields of the chosen
-/// one, the commands run on connecting, the shared identity (nick, user, real name), the network's own optional identity
-/// with its alternative nick and server password (direct only), and [cancelar] / [guardar y conectar]. Saving validates
-/// (<see cref="NetworkDialogModel"/>), confirms a remote bouncer's certificate on first use, writes the identity into
-/// the config and closes with the edited copy of the network; the caller adds or updates it and connects.
+/// Add or edit one network, terminal-styled: the server fields, server password and SOCKS5 proxy, the commands run on
+/// connecting, the shared identity (nick, user, real name), the network's own optional identity with its alternative
+/// nick, and [cancelar] / [guardar y conectar]. Saving validates (<see cref="NetworkDialogModel"/>), writes the
+/// identity into the config and closes with the edited copy of the network; the caller adds or updates it and connects.
 /// </summary>
 public partial class NetworkDialog : Window
 {
     private readonly NetworkConfig _config;
     private readonly NetworkEntry? _existing;
-    private readonly LocalBouncerControl _local;
 
     /// <summary>For the XAML loader and previewer only.</summary>
     public NetworkDialog() : this(new NetworkConfig(), null) { }
 
     /// <param name="config">The app config: identity is read from it and written back on save; it is not saved here.</param>
     /// <param name="existing">The network to edit (only read: a copy is returned), or null to add one.</param>
-    /// <param name="local">Local bouncer state and stop (default: the real one); null where it is not supported.</param>
-    public NetworkDialog(NetworkConfig config, NetworkEntry? existing, LocalBouncerControl? local = null,
-        IEnumerable<string>? extraNames = null)
+    public NetworkDialog(NetworkConfig config, NetworkEntry? existing, IEnumerable<string>? extraNames = null)
     {
         InitializeComponent();
         _config = config;
         _existing = existing;
-        _local = local ?? LocalBouncerControl.Default;
-        Model = new NetworkDialogModel(config, existing, LocalBouncerManager.IsSupported, extraNames);
+        Model = new NetworkDialogModel(config, existing, extraNames);
 
         HeaderText.Text = existing is null ? "agregar red" : $"editar red {existing.Name}";
         Title = existing is null ? "SexyIRC — agregar red" : $"SexyIRC — {existing.Name}";
-        LocalTab.IsVisible = Model.LocalBouncerSupported;
         PresetRow.IsVisible = Model.OffersPresets;
         PresetBox.ItemsSource = NetworkPresets.All.Select(p => p.Name).ToList();
         PresetBox.SelectionChanged += OnPresetChosen;
-        DirectTab.Click += (_, _) => ShowTab(NetworkDialogTab.Direct);
-        LocalTab.Click += (_, _) => ShowTab(NetworkDialogTab.LocalBouncer);
-        RemoteTab.Click += (_, _) => ShowTab(NetworkDialogTab.RemoteBouncer);
         SaslCheck.IsCheckedChanged += (_, _) => SaslPanel.IsEnabled = SaslCheck.IsChecked == true;
         ProxyCheck.IsCheckedChanged += (_, _) => ShowProxyEnabled();
         CancelButton.Click += (_, _) => Close(null);
         SaveButton.Click += OnSaveClick;
-        StopLocalButton.Click += OnStopLocalClick;
-        BouncerHostBox.TextChanged += (_, _) => ShowFingerprint();
-        BouncerPortBox.TextChanged += (_, _) => ShowFingerprint();
         NickBox.TextChanged += (_, _) => ShowSharedIdentity();
         UserBox.TextChanged += (_, _) => ShowSharedIdentity();
         RealNameBox.TextChanged += (_, _) => ShowSharedIdentity();
         NetworkNickBox.TextChanged += (_, _) => ShowSharedIdentity();
-        ForgetFingerprintButton.Click += (_, _) =>
-        {
-            Model.ForgetFingerprint();
-            ShowFingerprint();
-        };
 
         Load();
-        ShowTab(Model.Tab);
-        Opened += async (_, _) =>
-        {
-            NameBox.Focus();
-            if (Model.LocalBouncerSupported) await RefreshLocalStatusAsync();
-        };
+        Opened += (_, _) => NameBox.Focus();
     }
 
     /// <summary>The fields as last committed from the controls.</summary>
@@ -77,26 +54,7 @@ public partial class NetworkDialog : Window
     /// </summary>
     public static Task<NetworkEntry?> ShowAsync(Window owner, NetworkConfig config, NetworkEntry? existing,
         IEnumerable<string>? extraNames = null) =>
-        new NetworkDialog(config, existing, extraNames: extraNames).ShowDialog<NetworkEntry?>(owner);
-
-    /// <summary>Switches to <paramref name="tab"/> (the local bouncer one only where it is supported).</summary>
-    public void ShowTab(NetworkDialogTab tab)
-    {
-        Model.Tab = tab;
-        tab = Model.Tab;
-        DirectTab.Classes.Set("on", tab == NetworkDialogTab.Direct);
-        LocalTab.Classes.Set("on", tab == NetworkDialogTab.LocalBouncer);
-        RemoteTab.Classes.Set("on", tab == NetworkDialogTab.RemoteBouncer);
-        ServerPanel.IsVisible = tab != NetworkDialogTab.RemoteBouncer;
-        LocalPanel.IsVisible = tab == NetworkDialogTab.LocalBouncer;
-        RemotePanel.IsVisible = tab == NetworkDialogTab.RemoteBouncer;
-        PresetRow.IsVisible = Model.OffersPresets && tab != NetworkDialogTab.RemoteBouncer;   // presets fill the server
-        // Server password and the network's own identity only apply to direct connections.
-        ServerPasswordRow.IsVisible = tab == NetworkDialogTab.Direct;
-        NetworkIdentityPanel.IsVisible = tab == NetworkDialogTab.Direct;
-        ProxyPanel.IsVisible = tab == NetworkDialogTab.Direct;
-        ErrorText.Text = "";
-    }
+        new NetworkDialog(config, existing, extraNames).ShowDialog<NetworkEntry?>(owner);
 
     private void OnPresetChosen(object? sender, SelectionChangedEventArgs e)
     {
@@ -120,10 +78,6 @@ public partial class NetworkDialog : Window
         SaslAccountBox.Text = Model.SaslAccount;
         SaslPasswordBox.Text = Model.SaslPassword;
         AutojoinBox.Text = Model.Autojoin;
-        BouncerHostBox.Text = Model.BouncerHost;
-        BouncerPortBox.Text = Model.BouncerPort;
-        BouncerUserBox.Text = Model.BouncerUser;
-        BouncerPasswordBox.Text = Model.BouncerPassword;
         NickBox.Text = Model.Nick;
         UserBox.Text = Model.Username;
         RealNameBox.Text = Model.RealName;
@@ -139,7 +93,6 @@ public partial class NetworkDialog : Window
         NetworkRealNameBox.Text = Model.NetworkRealName;
         AltNickBox.Text = Model.AltNick;
         ConnectCommandsBox.Text = Model.ConnectCommands;
-        ShowFingerprint();
         ShowSharedIdentity();
     }
 
@@ -154,10 +107,6 @@ public partial class NetworkDialog : Window
         Model.SaslAccount = SaslAccountBox.Text ?? "";
         Model.SaslPassword = SaslPasswordBox.Text ?? "";
         Model.Autojoin = AutojoinBox.Text ?? "";
-        Model.BouncerHost = BouncerHostBox.Text ?? "";
-        Model.BouncerPort = BouncerPortBox.Text ?? "";
-        Model.BouncerUser = BouncerUserBox.Text ?? "";
-        Model.BouncerPassword = BouncerPasswordBox.Text ?? "";
         Model.Nick = NickBox.Text ?? "";
         Model.Username = UserBox.Text ?? "";
         Model.RealName = RealNameBox.Text ?? "";
@@ -191,18 +140,7 @@ public partial class NetworkDialog : Window
         AltNickBox.Watermark = NetworkDialogModel.AltNickPlaceholderFor(NetworkNickBox.Text, NickBox.Text);
     }
 
-    /// <summary>The pinned fingerprint (with [olvidar huella] enabled), or what happens without one.</summary>
-    private void ShowFingerprint()
-    {
-        Model.BouncerHost = BouncerHostBox.Text ?? "";
-        Model.BouncerPort = BouncerPortBox.Text ?? "";
-        FingerprintText.Text = Model.BouncerFingerprint is { Length: > 0 } fp
-            ? fp
-            : "sin confirmar: se te mostrará para compararla al conectar";
-        ForgetFingerprintButton.IsEnabled = Model.CanForgetFingerprint;
-    }
-
-    private async void OnSaveClick(object? sender, RoutedEventArgs e)
+    private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         try
         {
@@ -214,21 +152,6 @@ public partial class NetworkDialog : Window
             }
 
             var entry = Model.Apply(_existing?.Clone() ?? new NetworkEntry());
-            if (Model.NeedsFingerprint)
-            {
-                SaveButton.IsEnabled = false;
-                bool confirmed;
-                try
-                {
-                    confirmed = await FingerprintDialog.ConfirmBouncerAsync(this, entry, text => ErrorText.Text = text);
-                }
-                finally
-                {
-                    SaveButton.IsEnabled = true;
-                }
-                if (!confirmed) return;                // stay in the dialog, nothing saved
-            }
-
             Model.ApplyIdentity(_config);
             Close(entry);
         }
@@ -238,52 +161,4 @@ public partial class NetworkDialog : Window
             ErrorText.Text = ex.Message;
         }
     }
-
-    private async void OnStopLocalClick(object? sender, RoutedEventArgs e)
-    {
-        StopLocalButton.IsEnabled = false;
-        try
-        {
-            await Task.Run(_local.Stop);
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Write("Detener bouncer local", ex);
-            ErrorText.Text = $"No se pudo detener el bouncer local: {ex.Message}";
-        }
-        finally
-        {
-            StopLocalButton.IsEnabled = true;
-            await RefreshLocalStatusAsync();
-        }
-    }
-
-    private async Task RefreshLocalStatusAsync()
-    {
-        bool running;
-        try { running = await Task.Run(_local.IsRunning); }
-        catch (Exception ex)
-        {
-            CrashLog.Write("Estado del bouncer local", ex);
-            running = false;
-        }
-        ShowLocalStatus(running);
-    }
-
-    /// <summary>"corriendo en 127.0.0.1:6698" with an accent dot, or "detenido".</summary>
-    public void ShowLocalStatus(bool running)
-    {
-        LocalStatusText.Text = running ? $"corriendo en 127.0.0.1:{_config.LocalBouncer.Port}" : "detenido";
-        LocalDot.Fill = this.FindResource(running ? "AccentBrush" : "DecorBrush") as IBrush;
-        StopLocalButton.IsEnabled = running;
-    }
-}
-
-/// <summary>What the network dialog needs of the local bouncer: whether it runs, and stopping it.</summary>
-public sealed record LocalBouncerControl(Func<bool> IsRunning, Action Stop)
-{
-    /// <summary>The bouncer in <see cref="LocalBouncerManager.DefaultConfigDir"/> (stopping only needs its pid file).</summary>
-    public static LocalBouncerControl Default { get; } = new(
-        () => new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, "").IsRunning(),
-        () => new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, "").Stop());
 }

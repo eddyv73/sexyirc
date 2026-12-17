@@ -42,42 +42,29 @@ public class UiTextTests
     }
 
     [Theory]
-    [InlineData(SessionState.Connected, "bnc local", false, 6, "bnc")]
-    [InlineData(SessionState.Connected, "bnc pi.local", true, 6, "bnc · 6")]
-    [InlineData(SessionState.Connected, "directo", true, 3, "directo · 3")]
-    [InlineData(SessionState.Connected, "directo", false, 3, "directo")]
-    [InlineData(SessionState.Connected, "directo", true, 0, "directo")]
-    [InlineData(SessionState.Connecting, "directo", false, 0, "conectando…")]
-    [InlineData(SessionState.Failed, "directo", false, 0, "error")]
-    [InlineData(SessionState.Disconnected, "bnc local", true, 2, "desconectado")]
-    public void NetworkNote(SessionState state, string via, bool collapsed, int buffers, string expected) =>
-        Assert.Equal(expected, UiText.NetworkNote(state, via, collapsed, buffers));
+    [InlineData(SessionState.Connected, true, 3, "directo · 3")]
+    [InlineData(SessionState.Connected, false, 3, "directo")]
+    [InlineData(SessionState.Connected, true, 0, "directo")]
+    [InlineData(SessionState.Connecting, false, 0, "conectando…")]
+    [InlineData(SessionState.Failed, false, 0, "error")]
+    [InlineData(SessionState.Disconnected, true, 2, "desconectado")]
+    public void NetworkNote(SessionState state, bool collapsed, int buffers, string expected) =>
+        Assert.Equal(expected, UiText.NetworkNote(state, collapsed, buffers));
 
     [Fact]
-    public void NetworkListServer_SaysWhereEachKindConnects()
+    public void NetworkListServer_SaysWhereItConnects()
     {
         Assert.Equal("irc.nova.net:6697", UiText.NetworkListServer(new NetworkEntry { Host = "irc.nova.net", Port = 6697 }));
         Assert.Equal("irc.nova.net:6697 · socks5",
             UiText.NetworkListServer(new NetworkEntry { Host = "irc.nova.net", Port = 6697, UseProxy = true }));
-        Assert.Equal("bnc pi.local:6697",
-            UiText.NetworkListServer(new NetworkEntry { ViaBouncer = true, BouncerHost = "pi.local", BouncerPort = 6697 }));
-        Assert.Equal("bouncer local · irc.nova.net",
-            UiText.NetworkListServer(new NetworkEntry { UseLocalBouncer = true, Host = "irc.nova.net" }));
     }
 
-    [Theory]
-    [InlineData("bnc local", "bouncer local 127.0.0.1:6698")]
-    [InlineData("bnc pi.local", "bouncer pi.local")]
-    [InlineData("directo", "directo")]
-    public void Connection(string via, string expected) => Assert.Equal(expected, UiText.Connection(via, 6698));
-
     [Fact]
-    public void Lag_FormatsDirectBouncerAndUnknown()
+    public void Lag_FormatsKnownAndUnknown()
     {
-        Assert.Equal("lag 12ms", UiText.Lag(TimeSpan.FromMilliseconds(12.4), "directo"));
-        Assert.Equal("lag bnc 40ms", UiText.Lag(TimeSpan.FromMilliseconds(40), "bnc local"));
-        Assert.Equal("lag bnc 7ms", UiText.Lag(TimeSpan.FromMilliseconds(7), "bnc pi.local"));
-        Assert.Equal("lag —", UiText.Lag(null, "bnc local"));
+        Assert.Equal("lag 12ms", UiText.Lag(TimeSpan.FromMilliseconds(12.4)));
+        Assert.Equal("lag 7ms", UiText.Lag(TimeSpan.FromMilliseconds(7)));
+        Assert.Equal("lag —", UiText.Lag(null));
     }
 
     [Fact]
@@ -101,10 +88,10 @@ public class UiTextTests
     [Fact]
     public void HistoryTexts()
     {
-        Assert.Equal("3 líneas del bouncer desde 00:41", UiText.HistoryDetail(3, T0));
-        Assert.Equal("1 línea del bouncer", UiText.HistoryDetail(1, null));
-        Assert.Equal("── 3 líneas del bouncer · ", UiText.HistoryCollapsed(3));
-        Assert.Equal("── 1 línea del bouncer · ", UiText.HistoryCollapsed(1));
+        Assert.Equal("3 líneas de historial desde 00:41", UiText.HistoryDetail(3, T0));
+        Assert.Equal("1 línea de historial", UiText.HistoryDetail(1, null));
+        Assert.Equal("── 3 líneas de historial · ", UiText.HistoryCollapsed(3));
+        Assert.Equal("── 1 línea de historial · ", UiText.HistoryCollapsed(1));
     }
 
     [Fact]
@@ -115,11 +102,10 @@ public class UiTextTests
     }
 
     [Fact]
-    public void Transport_TlsUnlessPlainDirect()
+    public void Transport_TlsOrPlain()
     {
-        Assert.Equal("TLS · UTF-8", UiText.Transport(viaBouncer: true, useTls: false));
-        Assert.Equal("TLS · UTF-8", UiText.Transport(viaBouncer: false, useTls: true));
-        Assert.Equal("sin TLS · UTF-8", UiText.Transport(viaBouncer: false, useTls: false));
+        Assert.Equal("TLS · UTF-8", UiText.Transport(useTls: true));
+        Assert.Equal("sin TLS · UTF-8", UiText.Transport(useTls: false));
     }
 
     [Fact]

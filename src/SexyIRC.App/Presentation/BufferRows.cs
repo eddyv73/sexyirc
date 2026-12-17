@@ -3,7 +3,7 @@ using SexyIRC.App.Model;
 
 namespace SexyIRC.App.Presentation;
 
-/// <summary>A row of the buffer view: a line, or one of the separators around the bouncer history.</summary>
+/// <summary>A row of the buffer view: a line, or one of the separators around the server's history (chathistory, playback).</summary>
 public abstract record BufferRow;
 
 public sealed record LineRow(BufferLine Line) : BufferRow
@@ -13,10 +13,10 @@ public sealed record LineRow(BufferLine Line) : BufferRow
     public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Line);
 }
 
-/// <summary>"── mientras no estabas  N líneas del bouncer desde HH:MM ── [marcar leído]".</summary>
+/// <summary>"── mientras no estabas  N líneas de historial desde HH:MM ── [marcar leído]".</summary>
 public sealed record HistoryHeaderRow(HistoryInfo Info) : BufferRow;
 
-/// <summary>"── N líneas del bouncer · [mostrar]" in place of the hidden history.</summary>
+/// <summary>"── N líneas de historial · [mostrar]" in place of the hidden history.</summary>
 public sealed record HistoryCollapsedRow(HistoryInfo Info) : BufferRow;
 
 /// <summary>"── en vivo ──" after the history.</summary>

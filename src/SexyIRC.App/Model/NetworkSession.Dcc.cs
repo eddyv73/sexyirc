@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using SexyIRC.App.Model.Dcc;
-using SexyIRC.Core.Bouncer;
+using SexyIRC.Core.IO;
 using SexyIRC.Core.Irc;
 
 namespace SexyIRC.App.Model;

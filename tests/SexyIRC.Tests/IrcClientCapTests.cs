@@ -218,7 +218,7 @@ public class IrcClientCapTests
     [Fact]
     public void Welcome_AdoptsNickFromServer_ForSelfDetection()
     {
-        // Through a bouncer (or after a collision) the server may welcome us under another nick.
+        // Through ZNC or soju (or after a collision) the server may welcome us under another nick.
         var c = Create();
         c.Receive(":srv 001 nova_ :Welcome");
         Assert.Equal("nova_", c.Nick);

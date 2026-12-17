@@ -7,14 +7,14 @@ namespace SexyIRC.Tests;
 public class HighlightTests
 {
     [Theory]
-    [InlineData("el bouncer cayó", true)]
-    [InlineData("BOUNCER", true)]
-    [InlineData("bouncers", false)]
+    [InlineData("el replay cayó", true)]
+    [InlineData("REPLAY", true)]
+    [InlineData("replays", false)]
     [InlineData("nada", false)]
-    public void Matches_WholeWords(string text, bool hit) => Assert.Equal(hit, HighlightWords.Matches(["bouncer"], text));
+    public void Matches_WholeWords(string text, bool hit) => Assert.Equal(hit, HighlightWords.Matches(["replay"], text));
 
     [Theory]
-    [InlineData("  Bouncer extra ", "bouncer")]
+    [InlineData("  Replay extra ", "replay")]
     [InlineData("", null)]
     [InlineData("   ", null)]
     public void Normalize_FirstWordLowercase(string input, string? expected) => Assert.Equal(expected, HighlightWords.Normalize(input));
@@ -25,13 +25,13 @@ public class HighlightTests
         var sound = new FakeAlertSound();
         var h = await SessionHarness.ConnectedAsync(new HarnessOptions(Sound: sound), "#lobby", "#dev");
         h.Manager.Active = h.Buffer("#dev");
-        Assert.True(h.Manager.AddHighlight("bouncer"));
+        Assert.True(h.Manager.AddHighlight("replay"));
         Assert.Equal(1, h.Saves);
-        h.Receive(":alice!a@h PRIVMSG #lobby :el bouncer cayó");
+        h.Receive(":alice!a@h PRIVMSG #lobby :el replay cayó");
         Assert.True(h.Buffer("#lobby").Lines[^1].IsMention);
         Assert.True(h.Buffer("#lobby").HasMention);
         Assert.Equal(1, sound.Plays);
-        Assert.Equal(["bouncer"], h.Config.Highlights);
+        Assert.Equal(["replay"], h.Config.Highlights);
     }
 
     [Fact]
@@ -42,16 +42,16 @@ public class HighlightTests
         var b = h.Buffer("#lobby");
         p.Execute(b, "/highlight list");
         Assert.Equal("no hay palabras resaltadas", b.Lines[^1].Text);
-        p.Execute(b, "/highlight add bouncer");
-        Assert.Equal("palabra resaltada: bouncer", b.Lines[^1].Text);
-        p.Execute(b, "/highlight add Bouncer");
-        Assert.Equal("ya resaltas bouncer", b.Lines[^1].Text);          // se muestra la forma guardada (minúsculas)
+        p.Execute(b, "/highlight add replay");
+        Assert.Equal("palabra resaltada: replay", b.Lines[^1].Text);
+        p.Execute(b, "/highlight add Replay");
+        Assert.Equal("ya resaltas replay", b.Lines[^1].Text);          // se muestra la forma guardada (minúsculas)
         p.Execute(b, "/highlight list");
-        Assert.Equal("palabras resaltadas: bouncer", b.Lines[^1].Text);
-        p.Execute(b, "/highlight del BOUNCER");
-        Assert.Equal("ya no resaltas bouncer", b.Lines[^1].Text);
-        p.Execute(b, "/highlight del bouncer");
-        Assert.Equal("no resaltabas bouncer", b.Lines[^1].Text);
+        Assert.Equal("palabras resaltadas: replay", b.Lines[^1].Text);
+        p.Execute(b, "/highlight del REPLAY");
+        Assert.Equal("ya no resaltas replay", b.Lines[^1].Text);
+        p.Execute(b, "/highlight del replay");
+        Assert.Equal("no resaltabas replay", b.Lines[^1].Text);
         p.Execute(b, "/highlight");
         Assert.Equal("Uso: /highlight add|del|list palabra", b.Lines[^1].Text);
     }
@@ -60,8 +60,8 @@ public class HighlightTests
     public async Task OwnLine_IsNotAMention()
     {
         var h = await SessionHarness.ConnectedAsync("#lobby");
-        h.Manager.AddHighlight("bouncer");
-        h.Receive(":nova!u@h PRIVMSG #lobby :mi bouncer");
+        h.Manager.AddHighlight("replay");
+        h.Receive(":nova!u@h PRIVMSG #lobby :mi replay");
         Assert.False(h.Buffer("#lobby").Lines[^1].IsMention);
     }
 

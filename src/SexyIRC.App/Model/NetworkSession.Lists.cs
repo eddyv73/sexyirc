@@ -45,7 +45,7 @@ public sealed partial class NetworkSession
         return listing;
     }
 
-    // IRC thread. True for 321/322/323 (never shown as server text); only a /list of ours is kept, a bouncer's other client's is dropped.
+    // IRC thread. True for 321/322/323 (never shown as server text); only a /list of ours is kept, one asked by another client of a shared connection (ZNC) is dropped.
     private bool HandleListNumeric(IrcClient c, int code, IrcMessage m)
     {
         if (code is not (321 or 322 or 323 or 263 or 416)) return false;

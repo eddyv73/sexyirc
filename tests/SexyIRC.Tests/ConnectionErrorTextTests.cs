@@ -8,9 +8,8 @@ namespace SexyIRC.Tests;
 
 public class ConnectionErrorTextTests
 {
-    private static readonly ConnectionContext Direct = new("irc.example.org", 6697, Tls: true, ViaBouncer: false);
-    private static readonly ConnectionContext Plain = new("irc.example.org", 6667, Tls: false, ViaBouncer: false);
-    private static readonly ConnectionContext Bouncer = new("bnc.example.org", 6697, Tls: true, ViaBouncer: true);
+    private static readonly ConnectionContext Direct = new("irc.example.org", 6697, Tls: true);
+    private static readonly ConnectionContext Plain = new("irc.example.org", 6667, Tls: false);
 
     private static string Text(Exception? e, ConnectionContext? ctx = null, string? detail = null, string? serverError = null) =>
         ConnectionErrorText.Describe(e, detail ?? e?.Message, ctx ?? Direct, serverError);
@@ -34,7 +33,7 @@ public class ConnectionErrorTextTests
     [Fact]
     public void Unreachable_LanHost_OnMacOs_HintsTheLocalNetworkPermission()
     {
-        var lan = new ConnectionContext("192.168.1.20", 6667, Tls: false, ViaBouncer: false);
+        var lan = new ConnectionContext("192.168.1.20", 6667, Tls: false);
         string text = Text(new SocketException((int)SocketError.HostUnreachable), lan);
         Assert.StartsWith("no hay ruta hasta 192.168.1.20", text);
         Assert.Equal(OperatingSystem.IsMacOS(), text.Contains("«Red local»"));
@@ -65,7 +64,7 @@ public class ConnectionErrorTextTests
     [Fact]
     public void Tls_InvalidCertificate_PointsToTheSetting()
     {
-        var e = new TlsFailureException(SslPolicyErrors.RemoteCertificateChainErrors, certificateSeen: true, pinned: false,
+        var e = new TlsFailureException(SslPolicyErrors.RemoteCertificateChainErrors, certificateSeen: true,
             new AuthenticationException("remote certificate is invalid"));
         Assert.Equal("certificado no válido (autofirmado, caducado o de una autoridad desconocida) · si confías en el servidor: ⋯ → editar → aceptar certificado no válido",
             Text(e));
@@ -73,16 +72,9 @@ public class ConnectionErrorTextTests
     }
 
     [Fact]
-    public void Tls_PinnedBouncerCertificateChanged()
-    {
-        var e = new TlsFailureException(SslPolicyErrors.None, certificateSeen: true, pinned: true, new AuthenticationException("x"));
-        Assert.Equal("el certificado del bouncer cambió · si lo esperabas: ⋯ → editar → [olvidar huella]", Text(e, Bouncer));
-    }
-
-    [Fact]
     public void Tls_NoCertificate_AsksWhetherThePortUsesTls()
     {
-        var e = new TlsFailureException(SslPolicyErrors.None, certificateSeen: false, pinned: false, new AuthenticationException("frame"));
+        var e = new TlsFailureException(SslPolicyErrors.None, certificateSeen: false, new AuthenticationException("frame"));
         Assert.StartsWith("falló el cifrado TLS con irc.example.org · ¿el puerto usa TLS?", Text(e));
         Assert.False(ConnectionErrorText.IsPermanent(e, Direct));
     }
@@ -103,17 +95,6 @@ public class ConnectionErrorTextTests
     public void ServerError_ThenReset_KeepsTheServerWords() =>
         Assert.Equal("el servidor cerró la conexión (Closing Link: bye)",
             Text(new IOException("reset", new SocketException((int)SocketError.ConnectionReset)), serverError: "Closing Link: bye"));
-
-    [Theory]
-    [InlineData("Invalid credentials")]
-    [InlineData("Unknown network homelab")]
-    public void Bouncer_CredentialErrors(string serverError)
-    {
-        Assert.Equal(ConnectionErrorText.BouncerCredentials, Text(null, Bouncer, ConnectionErrorText.ClosedByServer, serverError));
-        Assert.True(ConnectionErrorText.IsPermanent(null, Bouncer, serverError));
-        Assert.False(ConnectionErrorText.IsPermanent(null, Direct, serverError));
-        Assert.Contains("usuario/red@cliente", ConnectionErrorText.BouncerCredentials);
-    }
 
     [Fact]
     public void Registration()
@@ -139,8 +120,7 @@ public class ConnectionErrorTextTests
     [Fact]
     public void Sasl()
     {
-        Assert.Contains("cuenta o contraseña incorrectas", ConnectionErrorText.Sasl(IrcProblem.SaslFailed, 904, viaBouncer: false));
-        Assert.Equal(ConnectionErrorText.BouncerCredentials, ConnectionErrorText.Sasl(IrcProblem.SaslFailed, 904, viaBouncer: true));
-        Assert.Contains("no ofrece SASL", ConnectionErrorText.Sasl(IrcProblem.SaslNotOffered, null, viaBouncer: false));
+        Assert.Contains("cuenta o contraseña incorrectas", ConnectionErrorText.Sasl(IrcProblem.SaslFailed, 904));
+        Assert.Contains("no ofrece SASL", ConnectionErrorText.Sasl(IrcProblem.SaslNotOffered, null));
     }
 }

@@ -223,7 +223,7 @@ public partial class BufferTree : UserControl
             dot.Margin = new Thickness(0, 0, 6, 0);
             right.Children.Add(dot);
         }
-        right.Children.Add(Res.Text(UiText.NetworkNote(s.State, s.Via, collapsed, s.Buffers.Count), "MutedBrush", 11));
+        right.Children.Add(Res.Text(UiText.NetworkNote(s.State, collapsed, s.Buffers.Count), "MutedBrush", 11));
         right.Children.Add(MoreButton(s, isActive));
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };

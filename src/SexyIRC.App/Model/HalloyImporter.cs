@@ -106,7 +106,7 @@ public static class HalloyImporter
                 skipped.Add(new(name, "ya existe"));
                 continue;
             }
-            // Same host and port is the same network, unless both say who logs in and they differ: a bouncer (ZNC) picks
+            // Same host and port is the same network, unless both say who logs in and they differ: ZNC picks
             // the network by user ("admin/libera", "admin/other"). Only against what SexyIRC had, for the same reason.
             string user = Get<string>(server, "username") ?? "";
             if (existing.Networks.FirstOrDefault(n => n.Port == port
@@ -131,8 +131,6 @@ public static class HalloyImporter
                 User = user,
                 RealName = Get<string>(server, "realname") ?? "",
                 ServerPassword = Get<string>(server, "password") ?? "",
-                UseLocalBouncer = false,
-                ViaBouncer = false,
                 AutoConnect = false,
             };
             bool passwordElsewhere = HasPasswordSource(server);

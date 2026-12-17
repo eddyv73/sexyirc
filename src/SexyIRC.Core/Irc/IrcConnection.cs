@@ -104,8 +104,7 @@ public sealed class IrcConnection : IAsyncDisposable
             catch (Exception ex) when ((ex is AuthenticationException or IOException) && !ct.IsCancellationRequested)
             {
                 await ssl.DisposeAsync().ConfigureAwait(false);
-                throw new TlsFailureException(CertificateErrors, _certificateChecked,
-                    !string.IsNullOrWhiteSpace(_options.CertificateFingerprint), ex);
+                throw new TlsFailureException(CertificateErrors, _certificateChecked, ex);
             }
             stream = ssl;
         }
@@ -125,8 +124,6 @@ public sealed class IrcConnection : IAsyncDisposable
     {
         CertificateErrors = errors;
         _certificateChecked = true;
-        if (!string.IsNullOrWhiteSpace(_options.CertificateFingerprint))
-            return cert is not null && CertificatePinning.Matches(cert, _options.CertificateFingerprint);
         return errors == SslPolicyErrors.None || _options.AllowInvalidCertificate;
     }
 
@@ -205,7 +202,7 @@ public sealed class ConnectTimeoutException(TimeSpan limit, bool duringTls)
 }
 
 /// <summary>The TLS handshake failed: the certificate was refused, or the other end does not speak TLS.</summary>
-public sealed class TlsFailureException(SslPolicyErrors errors, bool certificateSeen, bool pinned, Exception inner)
+public sealed class TlsFailureException(SslPolicyErrors errors, bool certificateSeen, Exception inner)
     : AuthenticationException(inner.Message, inner)
 {
     /// <summary>What was wrong with the certificate (None when it was fine or never arrived).</summary>
@@ -214,9 +211,6 @@ public sealed class TlsFailureException(SslPolicyErrors errors, bool certificate
     /// <summary>The server sent a certificate: TLS was spoken. False: the port most likely is plain text.</summary>
     public bool CertificateSeen { get; } = certificateSeen;
 
-    /// <summary>The connection pins a fingerprint (a bouncer): a refusal means the certificate changed.</summary>
-    public bool Pinned { get; } = pinned;
-
     /// <summary>The certificate was received and refused.</summary>
-    public bool CertificateRejected => CertificateSeen && (Pinned || CertificateErrors != SslPolicyErrors.None);
+    public bool CertificateRejected => CertificateSeen && CertificateErrors != SslPolicyErrors.None;
 }

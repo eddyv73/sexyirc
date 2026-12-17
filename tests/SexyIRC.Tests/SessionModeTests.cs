@@ -52,10 +52,10 @@ public class SessionModeTests
     }
 
     [Fact]
-    public async Task Rpl324_ArrivingLaterThroughOldBouncer_StillSetsHeader()
+    public async Task Rpl324_ArrivingLaterAfterTheJoinBurst_StillSetsHeader()
     {
         var h = await LobbyAsync();
-        h.Receive(":nova!u@h JOIN #dev");   // the burst through the old bouncer carries no 324
+        h.Receive(":nova!u@h JOIN #dev");   // a JOIN burst replayed without its 324
         Assert.Contains("MODE #dev", h.Sent);
         var b = h.Buffer("#dev");
         Assert.Null(b.Modes);

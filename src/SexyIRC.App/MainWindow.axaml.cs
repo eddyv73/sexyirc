@@ -87,7 +87,7 @@ public partial class MainWindow : Window
         View.Attach(sessions);
         Prompt.Attach(sessions, commands);
         Nicks.Attach(sessions);
-        Status.Attach(sessions, config);
+        Status.Attach(sessions);
 
         Tree.ConnectRequested += async (_, s) => await Guard("Conectar", () => ConnectNetworkAsync(s));
         Tree.DisconnectRequested += async (_, s) => await Guard("Desconectar", () => sessions.DisconnectAsync(s));
@@ -106,7 +106,6 @@ public partial class MainWindow : Window
                 : Guard("Conectar", () => ConnectNetworkAsync(s)),
             AddNetwork: () => _ = Guard("Agregar red", () => OpenNetworkDialogAsync(null)),
             EditNetwork: s => _ = Guard("Editar red", () => OpenNetworkDialogAsync(s)),
-            StopLocalBouncer: () => _ = Guard("Detener bouncer local", StopLocalBouncerAsync),
             SetAccent: ApplyAccent,
             InsertCommand: Prompt.SetInput);
         Action importHalloy = () => _ = Guard("Importar redes de Halloy", () =>
@@ -498,26 +497,11 @@ public partial class MainWindow : Window
 
     // ---- networks -----------------------------------------------------------
 
-    /// <summary>
-    /// Connects <paramref name="s"/>; a remote bouncer whose certificate was never confirmed is confirmed first (trust
-    /// on first use), as the network dialog does.
-    /// </summary>
+    /// <summary>Connects <paramref name="s"/>, after the nick prompt when it needs it.</summary>
     private async Task<bool> ConnectNetworkAsync(NetworkSession s)
     {
         Sessions.Active = s.ServerBuffer;
         if (!await EnsureNickAsync([s])) return false;
-        var entry = s.Entry;
-        if (entry.ViaBouncer && s.Via != "bnc local" && entry.BouncerHost.Length > 0
-            && string.IsNullOrWhiteSpace(entry.BouncerFingerprint))
-        {
-            var copy = entry.Clone();
-            bool confirmed = await FingerprintDialog.ConfirmBouncerAsync(this, copy, text =>
-            {
-                if (text.Length > 0) Say(s.ServerBuffer, text);
-            });
-            if (!confirmed) return false;
-            await Sessions.UpdateNetworkAsync(s, copy);
-        }
         await Sessions.ConnectAsync(s);
         return true;
     }
@@ -528,13 +512,11 @@ public partial class MainWindow : Window
         if (!await Views.ConfirmDialog.AskAsync(owner ?? this, Presentation.UiText.RemoveNetworkQuestion(s.Entry.Name), "eliminar"))
             return;
         await Sessions.RemoveNetworkAsync(s);
-        if (s.Entry.UseLocalBouncer) await RefreshLocalBouncerAsync(Sessions.Active);
     }
 
     /// <summary>
     /// Opens the network dialog to add a network (<paramref name="editing"/> null) or edit <paramref name="editing"/>;
-    /// when it is saved, adds or updates the network, saves the config (identity included), refreshes the local
-    /// bouncer it touches, and connects it.
+    /// when it is saved, adds or updates the network, saves the config (identity included) and connects it.
     /// </summary>
     private async Task OpenNetworkDialogAsync(NetworkSession? editing, Window? owner = null)
     {
@@ -554,8 +536,6 @@ public partial class MainWindow : Window
         else if (!edited.SameSettings(original!))
             await Sessions.UpdateNetworkAsync(s, edited);
         _save(_config);                                // nick, user, real name
-
-        if (original?.UseLocalBouncer == true || edited.UseLocalBouncer) await RefreshLocalBouncerAsync(s.ServerBuffer);
 
         Sessions.Active = s.ServerBuffer;
         if (!await EnsureNickAsync([s])) return;
@@ -599,44 +579,6 @@ public partial class MainWindow : Window
         var auto = Sessions.Sessions.Where(x => x.Entry.AutoConnect).ToList();
         if (auto.Count == 0 || !await EnsureNickAsync(auto)) return;
         await Sessions.ConnectAutoAsync();
-    }
-
-    /// <summary>
-    /// Rewrites the local bouncer config from the current networks and reloads a running bouncer, so an edited or
-    /// removed network does not linger there until the next connect. A failure is logged and reported in
-    /// <paramref name="report"/> but does not stop what comes next (connecting the edited network).
-    /// </summary>
-    private async Task RefreshLocalBouncerAsync(Buffer? report)
-    {
-        if (!LocalBouncerManager.IsSupported) return;
-        try
-        {
-            var manager = new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, LocalBouncerManager.FindBinary() ?? "");
-            LocalBouncerRefresh result;
-            await LocalBouncerManager.ConfigLock.WaitAsync();
-            try
-            {
-                result = await Task.Run(() => manager.Refresh(_config));
-            }
-            finally
-            {
-                LocalBouncerManager.ConfigLock.Release();
-            }
-            _save(_config);                            // keeps a generated local password
-            if (report is not null && result.Message(manager.LogPath) is { } text) Say(report, text);
-        }
-        catch (Exception ex)
-        {
-            CrashLog.Write("Actualizar bouncer local", ex);
-            if (report is not null) Say(report, $"No se pudo actualizar el bouncer local: {ex.Message}");
-        }
-    }
-
-    private async Task StopLocalBouncerAsync()
-    {
-        var manager = new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, "");
-        await Task.Run(manager.Stop);
-        if (Sessions.Active is { } b) Say(b, "Bouncer local detenido.");
     }
 
     private static void Say(Buffer b, string text) =>

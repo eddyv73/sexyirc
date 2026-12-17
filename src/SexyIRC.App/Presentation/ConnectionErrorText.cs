@@ -7,16 +7,13 @@ using SexyIRC.Core.Irc;
 namespace SexyIRC.App.Presentation;
 
 /// <summary>Where a connection went, for wording its errors.</summary>
-/// <param name="Host">The host connected to (the bouncer's for a bouncer network).</param>
-/// <param name="ViaBouncer">Through a bouncer (remote or local): SASL is the bouncer login.</param>
+/// <param name="Host">The host connected to.</param>
 /// <param name="Registered">The connection had reached RPL_WELCOME before it ended.</param>
-public sealed record ConnectionContext(string Host, int Port, bool Tls, bool ViaBouncer, bool Registered = false);
+public sealed record ConnectionContext(string Host, int Port, bool Tls, bool Registered = false);
 
 /// <summary>What the user reads about a failed or lost connection: Spanish, short, with what to do about it.</summary>
 public static class ConnectionErrorText
 {
-    public const string BouncerCredentials = "usuario o contraseña del bouncer incorrectos (formato usuario/red@cliente) · revísalos en ⋯ → editar";
-    public const string BouncerCertificateChanged = "el certificado del bouncer cambió · si lo esperabas: ⋯ → editar → [olvidar huella]";
     public const string ClosedByServer = "Connection closed by server.";
 
     private const string TlsHint = "¿el puerto usa TLS? cámbialo en ⋯ → editar (TLS suele ser 6697, sin TLS 6667)";
@@ -28,8 +25,6 @@ public static class ConnectionErrorText
     /// </summary>
     public static string Describe(Exception? error, string? detail, ConnectionContext ctx, string? serverError = null)
     {
-        if (ctx.ViaBouncer && IsBouncerCredentialError(serverError)) return BouncerCredentials;
-
         switch (error)
         {
             case IrcRegistrationException { Failure: IrcRegistrationFailure.ErroneousNick } r:
@@ -42,8 +37,6 @@ public static class ConnectionErrorText
                 return $"{ctx.Host} no completó TLS · {TlsHint}";
             case ConnectTimeoutException:
                 return $"{ctx.Host} no responde · revisa la dirección, el puerto y tu conexión" + LocalHint(ctx.Host);
-            case TlsFailureException { CertificateRejected: true, Pinned: true }:
-                return BouncerCertificateChanged;
             case TlsFailureException { CertificateRejected: true } t:
                 return $"certificado no válido ({CertificateProblem(t.CertificateErrors)}) · si confías en el servidor: ⋯ → editar → aceptar certificado no válido";
             case AuthenticationException:
@@ -71,25 +64,16 @@ public static class ConnectionErrorText
 
     /// <summary>Retrying cannot fix it: the user has to change a setting first.</summary>
     public static bool IsPermanent(Exception? error, ConnectionContext ctx, string? serverError = null) =>
-        (ctx.ViaBouncer && IsBouncerCredentialError(serverError))
-        || error is IrcRegistrationException { Failure: IrcRegistrationFailure.ErroneousNick }
+        error is IrcRegistrationException { Failure: IrcRegistrationFailure.ErroneousNick }
         || error is TlsFailureException { CertificateRejected: true };
 
-    /// <summary>The bouncer's answers to a bad login: "Invalid credentials" or "Unknown network …".</summary>
-    public static bool IsBouncerCredentialError(string? serverError) =>
-        serverError is not null
-        && (serverError.Contains("Invalid credentials", StringComparison.OrdinalIgnoreCase)
-            || serverError.StartsWith("Unknown network", StringComparison.OrdinalIgnoreCase));
-
     /// <summary>The line for a SASL problem; null when there is nothing to say.</summary>
-    public static string Sasl(IrcProblem kind, int? code, bool viaBouncer) => (kind, viaBouncer) switch
+    public static string Sasl(IrcProblem kind, int? code) => kind switch
     {
-        (IrcProblem.SaslFailed, true) => BouncerCredentials,
-        (IrcProblem.SaslNotOffered, true) => "el bouncer no ofrece SASL: no se pudo identificar",
-        (IrcProblem.SaslFailed, false) when code is 902 => "SASL: tu cuenta está bloqueada · sigues conectado sin identificarte",
-        (IrcProblem.SaslFailed, false) when code is 904 or 905 =>
+        IrcProblem.SaslFailed when code is 902 => "SASL: tu cuenta está bloqueada · sigues conectado sin identificarte",
+        IrcProblem.SaslFailed when code is 904 or 905 =>
             "SASL: cuenta o contraseña incorrectas · sigues conectado sin identificarte · revísalas en ⋯ → editar",
-        (IrcProblem.SaslFailed, false) => "SASL falló · sigues conectado sin identificarte",
+        IrcProblem.SaslFailed => "SASL falló · sigues conectado sin identificarte",
         _ => "este servidor no ofrece SASL: no se identificó tu cuenta · desactiva SASL en ⋯ → editar o identifícate con NickServ",
     };
 

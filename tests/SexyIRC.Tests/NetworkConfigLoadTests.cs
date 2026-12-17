@@ -24,10 +24,58 @@ public class NetworkConfigLoadTests : IDisposable
             new NetworkEntry
             {
                 Name = "homelab", Host = "homelab", UseSasl = true, SaslAccount = "nova", SaslPassword = "sasl-pw",
-                ViaBouncer = true, BouncerHost = "bnc.example", BouncerPassword = "bnc-pw", BouncerFingerprint = "AB:CD",
+                ServerPassword = "server-pw",
             },
         },
     };
+
+    /// <summary>
+    /// Configs written by versions that had a bouncer still carry its settings (per network and the local one): they
+    /// load without losing anything else, and such a network now connects straight to its own server.
+    /// </summary>
+    [Fact]
+    public void Load_OldConfigWithBouncerSettings_KeepsEverythingElse_AndConnectsDirectly()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(NewPath)!);
+        File.WriteAllText(NewPath, """
+            {
+              "Nick": "nova", "Username": "luna", "RealName": "Nova R", "Accent": "#FFB547", "Sound": false,
+              "LocalBouncer": { "Enabled": true, "Port": 6698, "Password": "local-pw" },
+              "Networks": [
+                {
+                  "Name": "homelab", "Host": "irc.example.net", "Port": 6697, "UseTls": true,
+                  "UseSasl": true, "SaslAccount": "nova", "SaslPassword": "sasl-pw", "Autojoin": "#lobby",
+                  "ViaBouncer": true, "BouncerHost": "bnc.example.net", "BouncerPort": 7000,
+                  "BouncerUser": "nova/homelab@laptop", "BouncerPassword": "bnc-pw", "BouncerFingerprint": "AB:CD",
+                  "UseLocalBouncer": false, "AutoConnect": true, "Ignores": ["spam!*@*"]
+                },
+                { "Name": "other", "Host": "irc.other.example", "UseLocalBouncer": true }
+              ]
+            }
+            """);
+
+        var cfg = NetworkConfig.Load(NewPath);
+
+        Assert.Null(cfg.LoadNotice);
+        Assert.False(cfg.IsReadOnly);
+        Assert.Equal(("nova", "luna", "Nova R", "#FFB547", false), (cfg.Nick, cfg.Username, cfg.RealName, cfg.Accent, cfg.Sound));
+        Assert.Equal(["homelab", "other"], cfg.Networks.Select(n => n.Name));
+        var homelab = cfg.Networks[0];
+        Assert.True(homelab.AutoConnect);
+        Assert.Equal(["spam!*@*"], homelab.Ignores);
+
+        var o = homelab.ToConnectionOptions(cfg);
+        Assert.Equal(("irc.example.net", 6697, true), (o.Host, o.Port, o.UseTls));
+        Assert.Equal(("nova", "sasl-pw"), (o.SaslAccount, o.SaslPassword));
+        Assert.Equal(["#lobby"], o.AutoJoinChannels);
+
+        // Saving drops the old fields.
+        cfg.Save(NewPath);
+        string saved = File.ReadAllText(NewPath);
+        Assert.DoesNotContain("Bouncer", saved);
+        Assert.DoesNotContain("bnc-pw", saved);
+        Assert.DoesNotContain("local-pw", saved);
+    }
 
     [Fact]
     public void DccFields_RoundTrip_AndOldConfigsLoadDefaults()
@@ -284,11 +332,11 @@ public class NetworkConfigLoadTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(NewPath)!);
         File.WriteAllText(NewPath, """
-            {"Nick":"nova","Highlights":["bouncer",null,"","   "],"Networks":[
+            {"Nick":"nova","Highlights":["replay",null,"","   "],"Networks":[
               {"Name":"homelab","Host":"irc.homelab.example","Ignores":[null,"*!*@h","",  " "]}]}
             """);
         var cfg = NetworkConfig.Load(NewPath);
-        Assert.Equal(["bouncer"], cfg.Highlights);
+        Assert.Equal(["replay"], cfg.Highlights);
         Assert.Equal(["*!*@h"], cfg.Networks[0].Ignores);
         Assert.False(HighlightWords.Matches(cfg.Highlights, "hola bob"));
     }

@@ -64,18 +64,14 @@ internal static class ReadmeAssets
         window.TogglePalette();
 
         window.RunShortcut(SexyIRC.App.Presentation.ShortcutAction.Search);
-        window.View.Search.SetTerm("bouncer");
+        window.View.Search.SetTerm("historial");
         Save(window, Path.Combine(dir, "search.png"));
         window.Close();
 
         var config = Demo.DialogConfig();
-        var dialog = new NetworkDialog(config, config.Networks[1], new LocalBouncerControl(() => true, () => { }));
+        var dialog = new NetworkDialog(config, config.Networks[1]);
         dialog.Show();
-        for (int i = 0; i < 200 && dialog.LocalStatusText.Text == "detenido"; i++)
-        {
-            Pump();
-            Thread.Sleep(5);
-        }
+        Pump();
         Save(dialog, Path.Combine(dir, "dialog.png"));
         dialog.Close();
     }
@@ -103,7 +99,7 @@ internal static class ReadmeAssets
         window.Close();
     }
 
-    // Reconnection: the bouncer's batch arrives as "mientras no estabas", live lines follow, [marcar leído] folds it.
+    // Reconnection: the server's chathistory batch arrives as "mientras no estabas", live lines follow, [marcar leído] folds it.
     private static void HistoryFrames(string dir)
     {
         var (window, demo) = Open(lobbyLines: false);

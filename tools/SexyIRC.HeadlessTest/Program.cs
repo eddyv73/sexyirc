@@ -58,7 +58,7 @@ try
     Check(window.Tree.Rows.Children.Count >= 10, "tree rows");
     Check(window.Nicks.IsVisible, "nick list visible");
     Check(window.Status.Tabs.Children.Count == 6, "status bar buffers");
-    Check(window.Status.LagText.Text == "lag bnc 12ms", $"lag text ({window.Status.LagText.Text})");
+    Check(window.Status.LagText.Text == "lag 12ms", $"lag text ({window.Status.LagText.Text})");
     Console.WriteLine($"OK: '{window.Title}' built headless ({window.Width}x{window.Height}) with " +
                       $"{demo.Sessions.Sessions.Count} networks, {list.Count} rows in {demo.Sessions.Active?.Name}.");
 
@@ -691,7 +691,7 @@ static void SelectAndCopy(MainWindow window, Demo demo, Avalonia.Input.Platform.
 {
     var list = window.View.LinesList;
     // The netsplit check left #lobby ending in quits: two messages to select at the end.
-    demo.Homelab(":alice!a@h PRIVMSG #lobby :listo el bouncer");
+    demo.Homelab(":alice!a@h PRIVMSG #lobby :listo el historial");
     demo.Homelab(":bob!b@h PRIVMSG #lobby :buenas a todos");
     void Pump()
     {
@@ -956,7 +956,7 @@ static void Shortcuts(MainWindow window, Demo demo, string? shot)
     Press(window, Key.F, RawInputModifiers.Control);
     var search = window.View.Search;
     Check(search.IsVisible && ReferenceEquals(Focused(), search.Field), "Ctrl+F opens the search bar");
-    search.SetTerm("bouncer");
+    search.SetTerm("historial");
     Dispatcher.UIThread.RunJobs();
     int matches = window.View.SearchMatches.Count;
     Check(matches >= 2 && window.View.SearchMatch == matches - 1, $"search matches ({matches})");
@@ -1002,16 +1002,13 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     }
 
     var config = Demo.DialogConfig();
-    var running = new LocalBouncerControl(() => true, () => { });
 
-    var direct = new NetworkDialog(config, config.Networks[0], running);
+    var direct = new NetworkDialog(config, config.Networks[0]);
     direct.Show();
     Pump();
-    Check(direct.DirectTab.Classes.Contains("on") && direct.ServerPanel.IsVisible && !direct.LocalPanel.IsVisible
-          && !direct.RemotePanel.IsVisible, "direct tab");
+    Check(direct.ServerPanel.IsVisible, "server fields");
     Check(direct.HeaderText.Text == "editar red Libera.Chat" && direct.NickBox.Text == "nova", "dialog header and identity");
     Check(direct.Icon is not null, "dialog icon");
-    Check(direct.LocalTab.IsVisible == LocalBouncerManager.IsSupported, "local bouncer tab only where supported");
     Check(direct.ServerPasswordRow.IsVisible && direct.NetworkIdentityPanel.IsVisible, "direct: server password and own identity");
     Check(direct.NetworkNickBox.Text == "" && direct.NetworkNickBox.Watermark == "nova"
           && direct.NetworkRealNameBox.Watermark == "Nova R", "own identity empty, shared one as placeholder");
@@ -1049,53 +1046,16 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     direct.ProxyCheck.IsChecked = false;
     Pump();
     Save(direct, "dialog-direct.png");
-    Check(direct.Bounds.Height <= 760, $"direct tab fits ({direct.Bounds.Height})");
+    Check(direct.Bounds.Height <= 760, $"dialog fits ({direct.Bounds.Height})");
     direct.FieldsScroll.ScrollToEnd();
     Save(direct, "dialog-direct-end.png");
     direct.Close();
 
-    var local = new NetworkDialog(config, config.Networks[1], running);
-    local.Show();
-    Pump(() => local.LocalStatusText.Text != "detenido");
-    Check(local.Model.Tab == NetworkDialogTab.LocalBouncer && local.LocalPanel.IsVisible && local.ServerPanel.IsVisible, "local tab");
-    Check(local.LocalStatusText.Text == "corriendo en 127.0.0.1:6698" && local.StopLocalButton.IsEnabled, $"local status ({local.LocalStatusText.Text})");
-    Check(!local.ServerPasswordRow.IsVisible && !local.NetworkIdentityPanel.IsVisible, "local: no server password or own identity");
-    Check(!local.ProxyPanel.IsVisible, "local: no proxy panel");
-    Check(local.ConnectCommandsBox.IsEffectivelyVisible && !local.AltNickBox.IsEffectivelyVisible, "local: commands on connect, no own alt nick");
-    Save(local, "dialog-local.png");
-    local.Close();
-
-    var remote = new NetworkDialog(config, config.Networks[2], running);
-    remote.Show();
-    Pump();
-    Check(remote.RemoteTab.Classes.Contains("on") && remote.RemotePanel.IsVisible && !remote.ServerPanel.IsVisible, "remote tab");
-    Check(!remote.ServerPasswordRow.IsVisible && !remote.NetworkIdentityPanel.IsVisible, "remote: no server password or own identity");
-    Check(!remote.ProxyPanel.IsVisible, "remote: no proxy panel");
-    Check(remote.FingerprintText.Text!.StartsWith("3F:A2", StringComparison.Ordinal), "pinned fingerprint shown");
-    Check(remote.ConnectCommandsBox.IsEffectivelyVisible, "remote: commands on connect");
-    Check(remote.ForgetFingerprintButton.IsEffectivelyVisible && remote.ForgetFingerprintButton.IsEnabled, "[olvidar huella] with a pinned fingerprint");
-    Save(remote, "dialog-remote.png");
-    Click(remote.ForgetFingerprintButton);
-    Pump();
-    Check(remote.FingerprintText.Text!.StartsWith("sin confirmar", StringComparison.Ordinal) && !remote.ForgetFingerprintButton.IsEnabled
-          && remote.Model.NeedsFingerprint && config.Networks[2].BouncerFingerprint.StartsWith("3F:A2", StringComparison.Ordinal),
-        "[olvidar huella]: confirmed again on save, the network untouched until then");
-    remote.BouncerHostBox.Text = "otra.casa.lan";
-    Pump();
-    Check(remote.FingerprintText.Text!.StartsWith("sin confirmar", StringComparison.Ordinal), "another bouncer needs a new confirmation");
-    remote.BouncerHostBox.Text = "pi.example.lan";
-    Pump();
-    Check(!remote.ForgetFingerprintButton.IsEnabled, "[olvidar huella] off without a fingerprint");
-    remote.Close();
-
-    // A new network: switching tabs, a duplicate name is refused, then a valid one closes with the entry.
-    var added = new NetworkDialog(config, null, running);
+    // A new network: a duplicate name is refused, then a valid one closes with the entry.
+    var added = new NetworkDialog(config, null);
     var result = added.ShowDialog<NetworkEntry?>(owner);
     Pump();
-    Check(added.HeaderText.Text == "agregar red" && added.Model.Tab == NetworkDialogTab.Direct, "new network starts direct");
-    Click(added.RemoteTab);
-    Check(added.RemotePanel.IsVisible && !added.ServerPanel.IsVisible, "tab switch");
-    Click(added.DirectTab);
+    Check(added.HeaderText.Text == "agregar red" && added.ServerPanel.IsVisible, "new network dialog");
     added.NameBox.Text = "libera.chat";
     added.HostBox.Text = "irc.oftc.net";
     Click(added.SaveButton);
@@ -1109,11 +1069,11 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     added.ConnectCommandsBox.Text = " /msg NickServ IDENTIFY x \n\n";
     Click(added.SaveButton);
     Pump(() => result.IsCompleted);
-    Check(result.IsCompleted && result.Result is { Name: "OFTC", Host: "irc.oftc.net", ViaBouncer: false, UseLocalBouncer: false, Nick: "nova_oftc", ServerPassword: "pw", AltNick: "nova_oftc_" }
+    Check(result.IsCompleted && result.Result is { Name: "OFTC", Host: "irc.oftc.net", Nick: "nova_oftc", ServerPassword: "pw", AltNick: "nova_oftc_" }
           && result.Result.ConnectCommands is ["/msg NickServ IDENTIFY x"], "saved entry");
-    Check(config.Nick == "nova2" && config.Networks.Count == 3, "identity written, networks left to the caller");
+    Check(config.Nick == "nova2" && config.Networks.Count == 2, "identity written, networks left to the caller");
     Check(added.PresetBox.IsEffectivelyVisible, "add dialog offers known networks");
-    var presetResult = new NetworkDialog(config, null, running);
+    var presetResult = new NetworkDialog(config, null);
     presetResult.Show();
     Pump();
     presetResult.PresetBox.SelectedIndex = 0;
@@ -1131,31 +1091,14 @@ static void NetworkDialogs(MainWindow owner, string? shot)
     presetResult.PresetBox.SelectedIndex = 0;
     Pump();
     Check(presetResult.HostBox.Text == "irc.libera.chat", "the same preset applies again");
-    Click(presetResult.RemoteTab);
-    Check(!presetResult.PresetRow.IsVisible, "no known networks on the remote bouncer tab");
-    Click(presetResult.DirectTab);
-    Check(presetResult.PresetRow.IsVisible, "known networks back on the direct tab");
+    Check(presetResult.PresetRow.IsVisible, "known networks row shown");
     presetResult.Close();
-    var editing = new NetworkDialog(config, config.Networks[0], running);
+    var editing = new NetworkDialog(config, config.Networks[0]);
     editing.Show();
     Pump();
     Check(!editing.PresetBox.IsEffectivelyVisible, "edit dialog has no known networks");
     editing.Close();
-    var fingerprint = new FingerprintDialog();
-    Check(fingerprint.AcceptButton.Classes.Contains("tbtn"), "terminal fingerprint dialog");
-    Check(fingerprint.WhereText.Text == FingerprintDialog.WhereToCompare, "fingerprint dialog says where to compare");
-    if (shot is not null)
-    {
-        fingerprint.MessageText.Text = "Huella del bouncer en pi.example.lan:";
-        fingerprint.FingerprintText.Text = string.Join(':', Enumerable.Range(0, 32).Select(i => (i * 37 % 256).ToString("X2")));
-        fingerprint.Show();
-        Pump();
-        string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(shot))!, "dialog-fingerprint.png");
-        (fingerprint.CaptureRenderedFrame() ?? throw new InvalidOperationException("no frame rendered")).Save(path);
-        Console.WriteLine($"OK: frame saved to {path}");
-        fingerprint.Close();
-    }
-    Console.WriteLine("OK: network dialog built in its three tabs; validation and save; fingerprint dialog built.");
+    Console.WriteLine("OK: network dialog built; validation and save.");
 }
 
 // First start with no networks and a (fake) Halloy config: its servers appear in the tree, the first one is active and
@@ -1467,7 +1410,7 @@ internal sealed class RecordingLauncher(List<Uri> opened) : ILinkLauncher
     }
 }
 
-/// <summary>The mockup's content: homelab through the local bouncer, Libera.Chat direct, OFTC disconnected.</summary>
+/// <summary>The mockup's content: homelab and Libera.Chat connected, OFTC disconnected.</summary>
 internal sealed class Demo
 {
     public required SessionManager Sessions { get; init; }
@@ -1544,10 +1487,9 @@ internal sealed class Demo
         var config = new NetworkConfig
         {
             Nick = "nova",
-            LocalBouncer = { Enabled = true, Port = 6698 },
             Networks =
             {
-                new NetworkEntry { Name = "homelab", Host = "irc.homelab.example", UseLocalBouncer = true },
+                new NetworkEntry { Name = "homelab", Host = "irc.homelab.example" },
                 new NetworkEntry { Name = "Libera.Chat", Host = "irc.libera.chat" },
                 new NetworkEntry { Name = "OFTC", Host = "irc.oftc.net" },
             },
@@ -1576,13 +1518,13 @@ internal sealed class Demo
         var At = demo.At;
         var Tag = demo.Tag;
         clock.Now = At(0, 40);
-        c.Receive(":bnc CAP * LS :away-notify");
-        c.Receive(":bnc 001 nova :Welcome");
+        c.Receive(":irc.homelab.example CAP * LS :away-notify");
+        c.Receive(":irc.homelab.example 001 nova :Welcome");
         foreach (var ch in new[] { "#lobby", "#dev", "#general", "#random" })
             c.Receive($":nova!k@pi.local JOIN {ch}");
-        c.Receive(":bnc 332 nova #lobby :Canal de pruebas del bouncer · bienvenidos");
-        c.Receive(":bnc 353 nova = #lobby :@alice bob nova");
-        c.Receive(":bnc 366 nova #lobby :End of /NAMES list.");
+        c.Receive(":irc.homelab.example 332 nova #lobby :Canal de pruebas · bienvenidos");
+        c.Receive(":irc.homelab.example 353 nova = #lobby :@alice bob nova");
+        c.Receive(":irc.homelab.example 366 nova #lobby :End of /NAMES list.");
         // Modes and a voice; with phase1Events also our own away (306 goes to the server buffer: nothing is active yet), bob away, a kick from #dev.
         c.Receive(":srv 324 nova #lobby +nt");
         c.Receive(":alice!a@h MODE #lobby +v bob");
@@ -1594,13 +1536,13 @@ internal sealed class Demo
         }
         if (lobbyLines)
             foreach (var _ in demo.FeedLobby()) { }
-        c.Receive($"{Tag(1, 5)} :bob!b@h PRIVMSG #dev :¿quién revisa el PR del bouncer?");
+        c.Receive($"{Tag(1, 5)} :bob!b@h PRIVMSG #dev :¿quién revisa el PR del historial?");
         c.Receive($"{Tag(1, 6)} :alice!a@h PRIVMSG #dev :yo, en un rato");
         c.Receive($"{Tag(1, 8)} :bob!b@h PRIVMSG nova :¿viste lo del replay?");
         c.Receive($"{Tag(1, 9)} :nova!k@pi.local PRIVMSG alice :mañana lo pruebo en la laptop");
         homelab.SendLagPing();
         clock.Now = clock.Now.AddMilliseconds(12);
-        c.Receive($":bnc PONG bnc :{sent.Last(l => l.StartsWith("PING", StringComparison.Ordinal))[6..]}");
+        c.Receive($":irc.homelab.example PONG irc.homelab.example :{sent.Last(l => l.StartsWith("PING", StringComparison.Ordinal))[6..]}");
 
         // Libera.Chat
         var libera = sessions.Sessions[1];
@@ -1614,14 +1556,14 @@ internal sealed class Demo
         return demo;
     }
 
-    /// <summary>Feeds #lobby: the bouncer's "while you were away" batch, then the live lines; yields after each step.</summary>
+    /// <summary>Feeds #lobby: the server's "while you were away" chathistory batch, then the live lines; yields after each step.</summary>
     public IEnumerable<string> FeedLobby()
     {
-        Homelab(":bnc BATCH +h1 chathistory #lobby");
-        Homelab($"{Tag(0, 41)};batch=h1 :alice!a@h PRIVMSG #lobby :¿alguien ya probó el bouncer en la Pi?");
-        Homelab($"{Tag(0, 43)};batch=h1 :bob!b@h PRIVMSG #lobby :sí, lleva toda la noche conectado sin cortes");
-        Homelab($"{Tag(0, 43)};batch=h1 :bob!b@h PRIVMSG #lobby :y al abrir la laptop me trajo todo lo que se dijo");
-        Homelab(":bnc BATCH -h1");
+        Homelab(":irc.homelab.example BATCH +h1 chathistory #lobby");
+        Homelab($"{Tag(0, 41)};batch=h1 :alice!a@h PRIVMSG #lobby :¿alguien ya probó el historial nuevo?");
+        Homelab($"{Tag(0, 43)};batch=h1 :bob!b@h PRIVMSG #lobby :sí, lleva toda la noche conectada sin cortes");
+        Homelab($"{Tag(0, 43)};batch=h1 :bob!b@h PRIVMSG #lobby :y al abrir la laptop el historial me trajo todo lo que se dijo");
+        Homelab(":irc.homelab.example BATCH -h1");
         yield return "history";
         _clock.Now = At(1, 12);
         Homelab(":dave!~dave@pi.local JOIN #lobby");
@@ -1634,23 +1576,16 @@ internal sealed class Demo
         yield return "live";
     }
 
-    /// <summary>The network dialog captures: identity, Libera.Chat direct, homelab through the local bouncer, and a remote bouncer on a Pi.</summary>
+    /// <summary>The network dialog captures: identity, Libera.Chat with SASL, and homelab.</summary>
     public static NetworkConfig DialogConfig()
     {
         return new NetworkConfig
         {
             Nick = "nova", Username = "nova", RealName = "Nova R",
-            LocalBouncer = { Enabled = true, Port = 6698 },
             Networks =
             {
                 new NetworkEntry { Name = "Libera.Chat", Host = "irc.libera.chat", UseSasl = true, SaslAccount = "nova", SaslPassword = "pw", Autojoin = "#avalonia #dotnet" },
-                new NetworkEntry { Name = "homelab", Host = "irc.homelab.example", UseLocalBouncer = true, Autojoin = "#lobby #dev" },
-                new NetworkEntry
-                {
-                    Name = "pi", Host = "irc.homelab.example", ViaBouncer = true, BouncerHost = "pi.example.lan", BouncerPort = 6697,
-                    BouncerUser = "nova/homelab@laptop", BouncerPassword = "pw",
-                    BouncerFingerprint = "3F:A2:9C:1B:77:E0:5D:42:C8:91:0A:6E:B3:24:F7:58:1D:C6:90:2B:E4:7A:35:8F:61:0C:D9:4E:B2:17:A8:53",
-                },
+                new NetworkEntry { Name = "homelab", Host = "irc.homelab.example", Autojoin = "#lobby #dev" },
             },
         };
     }

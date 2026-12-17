@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using SexyIRC.Core.Bouncer;
+using SexyIRC.Core.IO;
 
 namespace SexyIRC.App;
 

@@ -1,5 +1,5 @@
 using System.Text;
-using SexyIRC.Core.Bouncer;
+using SexyIRC.Core.IO;
 using SexyIRC.Core.Irc;
 
 namespace SexyIRC.App.Model;

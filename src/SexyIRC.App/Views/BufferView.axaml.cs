@@ -16,7 +16,7 @@ using Buffer = SexyIRC.App.Model.Buffer;
 namespace SexyIRC.App.Views;
 
 /// <summary>
-/// The active buffer: header (name, topic, buttons) and its lines, with the bouncer history separators. Follows the
+/// The active buffer: header (name, topic, buttons) and its lines, with the server history separators. Follows the
 /// end of the buffer unless the user scrolled up. Ctrl+F opens the search bar, which highlights and jumps between the
 /// lines that match. Dragging over the lines selects text (double click a word, triple click a line), copied with
 /// ⌘C / Ctrl+C or the "copiar" menu. A click on a link (without dragging) raises <see cref="LinkActivated"/>; the
@@ -239,7 +239,7 @@ public partial class BufferView : UserControl
         }
     }
 
-    // Lines arrive in bursts (bouncer replay): one rebuild per dispatcher pass.
+    // Lines arrive in bursts (history replay): one rebuild per dispatcher pass.
     private void QueueRefresh()
     {
         if (_refreshQueued) return;

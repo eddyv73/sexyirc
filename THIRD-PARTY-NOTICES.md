@@ -239,8 +239,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 ## NuGet packages in the app
 
 As listed by `dotnet list src/SexyIRC.App/SexyIRC.App.csproj package --include-transitive` (build-only and
-WebAssembly packages, and Avalonia.Diagnostics, which only Debug builds use, are not shipped). The bouncer
-(`sexyirc-bouncer`) uses no NuGet packages.
+WebAssembly packages, and Avalonia.Diagnostics, which only Debug builds use, are not shipped).
 
 | Package | Version | License | License text |
 |---|---|---|---|

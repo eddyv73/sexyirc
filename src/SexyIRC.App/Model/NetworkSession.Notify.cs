@@ -37,7 +37,7 @@ public sealed partial class NetworkSession
         return true;
     }
 
-    // IRC thread: remembers ISUPPORT and, at Ready (which through a bouncer comes before the JOIN burst), starts on the UI thread.
+    // IRC thread: remembers ISUPPORT and, at Ready (which on ZNC or soju comes before the JOIN burst), starts on the UI thread.
     private void WireNotify(IrcClient c)
     {
         _monitorSeen = false;
@@ -82,7 +82,7 @@ public sealed partial class NetworkSession
         if (_notify.Mode == NotifyMode.Off)
             StartNotify(_monitorSeen, _monitorLimitSeen);
         else
-            SendNotify(_notify.Poll(Entry.Notify, refreshMonitor: Entry.ViaBouncer || UsesLocalBouncer));
+            SendNotify(_notify.Poll(Entry.Notify, refreshMonitor: false));
     }
 
     private void AddNotifyChanges(IReadOnlyList<NotifyChange> changes)

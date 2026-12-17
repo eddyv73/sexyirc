@@ -125,7 +125,7 @@ public sealed partial class NetworkSession
                 if (e.Code == 302 && CompleteUserhost(m)) return;
                 if (HandleBanNumeric(e.Code, m)) return;
                 EndBanListOnError(e.Code, m);
-                // 303 is always swallowed (a reply to another client of the bouncer must not show); the MONITOR
+                // 303 is always swallowed (a reply to another client of a shared connection must not show); the MONITOR
                 // numerics only belong to the tracker in Monitor mode, else they show as any numeric.
                 if (e.Code == 303)
                 {

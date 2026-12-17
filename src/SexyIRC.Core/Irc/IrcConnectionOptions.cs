@@ -10,12 +10,6 @@ public sealed class IrcConnectionOptions
     /// <summary>Accept self-signed / invalid certificates (off by default).</summary>
     public bool AllowInvalidCertificate { get; init; } = false;
 
-    /// <summary>
-    /// SHA-256 fingerprint (hex, optional ':' separators) to pin. When set, the server certificate is
-    /// accepted only if it matches, regardless of chain or name errors.
-    /// </summary>
-    public string? CertificateFingerprint { get; init; }
-
     public required string Nick { get; init; }
 
     /// <summary>Nick tried when <see cref="Nick"/> is taken while registering (433); null or empty = the nick followed by "_".</summary>

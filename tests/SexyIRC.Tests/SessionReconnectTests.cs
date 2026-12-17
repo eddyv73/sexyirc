@@ -131,20 +131,6 @@ public class SessionReconnectTests
     }
 
     [Fact]
-    public async Task ThroughABouncer_NothingIsRejoinedByTheApp_ButTheReturnIsSaid()
-    {
-        using var h = await SessionHarness.ConnectedAsync("#lobby");
-        h.Session.Entry.ViaBouncer = true;
-        h.Session.Entry.BouncerHost = "bnc.example";
-        h.Session.Entry.BouncerFingerprint = "AA";
-        h.Sent.Clear();
-        DropAndReconnect(h);
-        Assert.Empty(Joins(h));
-        h.Receive(":nova!u@h JOIN #lobby");                         // the bouncer's burst
-        Assert.Equal("de vuelta en #lobby", h.Buffer("#lobby").Lines[^1].Text);
-    }
-
-    [Fact]
     public async Task NickTaken_SaysWhichNickWasUsed()
     {
         using var h = await SessionHarness.ConnectedAsync();
@@ -242,30 +228,6 @@ public class SessionReconnectTests
         var texts = h.Texts(h.Session.ServerBuffer);
         Assert.Contains("el servidor cerró la conexión (Closing Link: ping timeout)", texts);
         Assert.DoesNotContain("Closing Link: ping timeout", texts);
-    }
-
-    [Fact]
-    public async Task BouncerLoginFailure_SaidOnce_AndNotRetried()
-    {
-        using var h = await SessionHarness.ConnectedAsync();
-        h.Session.Entry.ViaBouncer = true;
-        h.Session.Entry.BouncerHost = "bnc.example";
-        h.Session.Entry.BouncerUser = "nova/homelab";
-        h.Session.Entry.BouncerPassword = "mal";
-        h.Session.Entry.BouncerFingerprint = "AA";
-        await h.Session.DisconnectAsync();
-        await h.Session.ConnectAsync();
-        h.Receive(":bnc CAP * LS :sasl");
-        h.Receive(":bnc CAP * ACK :sasl");
-        h.Receive("AUTHENTICATE +");
-        h.Receive(":bnc 904 * :SASL authentication failed");
-        h.Receive("ERROR :Invalid credentials");
-        h.Client.SimulateDisconnect("Connection closed by server.");
-        var texts = h.Texts(h.Session.ServerBuffer);
-        Assert.Single(texts, t => t == ConnectionErrorText.BouncerCredentials);
-        Assert.DoesNotContain("Invalid credentials", texts);
-        Assert.False(h.Session.RetryPending);
-        Assert.Equal(ConnectionErrorText.BouncerCredentials, h.Session.StateDetail);
     }
 
     [Fact]

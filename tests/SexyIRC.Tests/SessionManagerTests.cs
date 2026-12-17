@@ -429,16 +429,13 @@ public class SessionManagerTests
             Networks =
             [
                 Net("direct"),
-                new NetworkEntry { Name = "remote", ViaBouncer = true, BouncerHost = "bnc.example" },
-                new NetworkEntry { Name = "local", UseLocalBouncer = true },
+                new NetworkEntry { Name = "proxied", UseProxy = true, ProxyHost = "127.0.0.1" },
             ],
-            LocalBouncer = { Enabled = true },
         };
         var m = Create(config);
 
         Assert.Equal("directo", m.Sessions[0].Via);
-        Assert.Equal("bnc bnc.example", m.Sessions[1].Via);
-        Assert.Equal(LocalBouncerManager.IsSupported ? "bnc local" : "directo", m.Sessions[2].Via);
+        Assert.Equal("directo · socks5", m.Sessions[1].Via);
     }
 
     // ---- fix round 1 ----------------------------------------------------
@@ -457,7 +454,7 @@ public class SessionManagerTests
         };
         var options = new IrcConnectionOptions { Host = "irc.alpha.example", Nick = "nova", DisplayName = "alpha" };
 
-        var first = m.ConnectAsync(s);                 // slow: e.g. the local bouncer is starting
+        var first = m.ConnectAsync(s);                 // slow: the options take a while
         var doubleClick = m.ConnectAsync(s);
         Assert.Single(gates);                          // the second click does not start another attempt
 
@@ -504,9 +501,9 @@ public class SessionManagerTests
         var m = Create(Net("alpha"));
         var a = m.Sessions[0];
         await m.ConnectAsync(a);
-        Latest("alpha").Client.Receive(":sexyirc-bouncer 001 nova :Welcome");
+        Latest("alpha").Client.Receive(":homelab 001 nova :Welcome");
 
-        Latest("alpha").Client.Receive(":sexyirc-bouncer NOTICE nova :red reiniciada");
+        Latest("alpha").Client.Receive(":homelab NOTICE nova :red reiniciada");
 
         Assert.Contains(a.ServerBuffer.Lines, l => l.Kind == LineKind.Notice && l.Text == "red reiniciada");
         Assert.Empty(a.Buffers);
@@ -609,25 +606,25 @@ public class SessionManagerTests
         var m = Create(Net("alpha"));
         var a = m.Sessions[0];
         int attempts = 0;
-        a.ResolveOptions = Refuse("No se encontró sexyirc-bouncer junto a la app", transient: false, () => attempts++);
+        a.ResolveOptions = Refuse("proxy socks5: indica el servidor del proxy", transient: false, () => attempts++);
 
         await m.ConnectAsync(a);
         time.Advance(TimeSpan.FromMinutes(10));
 
         Assert.Equal(1, attempts);
         Assert.Equal(SessionState.Failed, a.State);
-        Assert.Equal("No se encontró sexyirc-bouncer junto a la app", a.StateDetail);
+        Assert.Equal("proxy socks5: indica el servidor del proxy", a.StateDetail);
         Assert.False(a.RetryPending);
         Assert.DoesNotContain(a.ServerBuffer.Lines, l => l.Text.StartsWith("Reconectando", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task TransientRefusal_LocalBouncerDidNotAnswer_Retries()
+    public async Task TransientRefusal_Retries()
     {
         var m = Create(Net("alpha"));
         var a = m.Sessions[0];
         int attempts = 0;
-        a.ResolveOptions = Refuse("El bouncer local no respondió; revisa bouncer.log", transient: true, () => attempts++);
+        a.ResolveOptions = Refuse("el servidor no respondió", transient: true, () => attempts++);
 
         await m.ConnectAsync(a);
         Assert.True(a.RetryPending);
@@ -645,7 +642,7 @@ public class SessionManagerTests
 
         // Failed for good, but still marked to connect at start: the user must be able to stop it.
         int attempts = 0;
-        a.ResolveOptions = Refuse("Indica la dirección del bouncer.", transient: false, () => attempts++);
+        a.ResolveOptions = Refuse("proxy socks5: indica el servidor del proxy", transient: false, () => attempts++);
         await m.ConnectAsync(a);
         Assert.Equal(SessionState.Failed, a.State);
         Assert.True(a.OffersDisconnect);

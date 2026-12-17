@@ -8,7 +8,7 @@ public static class IrcTargets
         targets.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>
-    /// Services nicks (<c>NickServ</c>, <c>ChanServ</c>, … i.e. ending in "Serv") and bouncer-style
+    /// Services nicks (<c>NickServ</c>, <c>ChanServ</c>, … i.e. ending in "Serv") and ZNC-style
     /// <c>*status</c> targets. Own messages to them are never stored nor shared, as they may carry passwords.
     /// </summary>
     public static bool IsServices(string target)

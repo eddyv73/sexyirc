@@ -5,7 +5,7 @@ using SexyIRC.Core.Irc;
 
 namespace SexyIRC.App;
 
-/// <summary>One network the app can connect to, with how it connects (directly, local bouncer or remote bouncer).</summary>
+/// <summary>One network the app can connect to, with how it connects (TLS, SASL, proxy, identity).</summary>
 public sealed class NetworkEntry
 {
     public string Name { get; set; } = "New Network";
@@ -13,7 +13,7 @@ public sealed class NetworkEntry
     public int Port { get; set; } = 6697;
     public bool UseTls { get; set; } = true;
 
-    /// <summary>Accept the server's certificate even if it does not validate (e.g. self-signed). Direct and local-bouncer connections only.</summary>
+    /// <summary>Accept the server's certificate even if it does not validate (e.g. self-signed). </summary>
     public bool AllowInvalidCertificate { get; set; }
     public bool UseSasl { get; set; }
     public string SaslAccount { get; set; } = "";
@@ -22,31 +22,16 @@ public sealed class NetworkEntry
     /// <summary>Channels to auto-join, separated by spaces or commas.</summary>
     public string Autojoin { get; set; } = "";
 
-    /// <summary>Connect through a remote bouncer instead of directly to <see cref="Host"/>.</summary>
-    public bool ViaBouncer { get; set; }
-    public string BouncerHost { get; set; } = "";
-    public int BouncerPort { get; set; } = 6697;
-
-    /// <summary>Bouncer login, <c>&lt;user&gt;/&lt;network&gt;[@&lt;client&gt;]</c> (e.g. <c>nova/homelab@laptop</c>).</summary>
-    public string BouncerUser { get; set; } = "";
-    public string BouncerPassword { get; set; } = "";
-
-    /// <summary>Pinned SHA-256 fingerprint of the bouncer certificate (empty until first-use confirmation).</summary>
-    public string BouncerFingerprint { get; set; } = "";
-
-    /// <summary>Run a bouncer on this machine for this network (used by the local-bouncer option).</summary>
-    public bool UseLocalBouncer { get; set; }
-
     /// <summary>
     /// Connect this network when the app starts. Set when the user connects it and cleared when they
     /// disconnect it by hand; quitting the app leaves it as it is.
     /// </summary>
     public bool AutoConnect { get; set; }
 
-    /// <summary>Server password (<c>PASS</c>, e.g. a ZNC login); direct connections only. Empty = none.</summary>
+    /// <summary>Server password (<c>PASS</c>, e.g. a ZNC login). Empty = none.</summary>
     public string ServerPassword { get; set; } = "";
 
-    /// <summary>Connect this direct network through a SOCKS5 proxy (never through a bouncer); needs <see cref="ProxyHost"/>.</summary>
+    /// <summary>Connect this network through a SOCKS5 proxy; needs <see cref="ProxyHost"/>.</summary>
     public bool UseProxy { get; set; }
     public string ProxyHost { get; set; } = "";
     public int ProxyPort { get; set; } = 1080;
@@ -55,13 +40,13 @@ public sealed class NetworkEntry
     public string ProxyUser { get; set; } = "";
     public string ProxyPassword { get; set; } = "";
 
-    /// <summary>Nick for this network on direct connections; empty = the shared <see cref="NetworkConfig.Nick"/>.</summary>
+    /// <summary>Nick for this network; empty = the shared <see cref="NetworkConfig.Nick"/>.</summary>
     public string Nick { get; set; } = "";
 
-    /// <summary>User name for this network on direct connections; empty = the shared <see cref="NetworkConfig.Username"/>.</summary>
+    /// <summary>User name for this network; empty = the shared <see cref="NetworkConfig.Username"/>.</summary>
     public string User { get; set; } = "";
 
-    /// <summary>Real name for this network on direct connections; empty = the shared <see cref="NetworkConfig.RealName"/>.</summary>
+    /// <summary>Real name for this network; empty = the shared <see cref="NetworkConfig.RealName"/>.</summary>
     public string RealName { get; set; } = "";
 
     /// <summary>Ignored <c>nick!user@host</c> masks (wildcards <c>*</c> and <c>?</c>) on this network; old configs without it load empty.</summary>
@@ -82,32 +67,15 @@ public sealed class NetworkEntry
     /// </summary>
     public List<string> OpenChannels { get; set; } = [];
 
-    /// <summary>The nick this entry connects with: its own on a direct connection when set, the shared one otherwise.</summary>
-    public string EffectiveNick(NetworkConfig cfg) => !ViaBouncer && Nick.Trim() is { Length: > 0 } n ? n : cfg.Nick;
+    /// <summary>The nick this entry connects with: its own when set, the shared one otherwise.</summary>
+    public string EffectiveNick(NetworkConfig cfg) => Nick.Trim() is { Length: > 0 } n ? n : cfg.Nick;
 
     /// <summary>
-    /// Builds the connection settings for this entry: the shared identity from <paramref name="cfg"/>, except that a
-    /// direct connection uses this entry's own nick, user and real name when set, and its server password.
+    /// Builds the connection settings for this entry: the shared identity from <paramref name="cfg"/>, except that
+    /// this entry's own nick, user and real name are used when set, and its server password.
     /// </summary>
     public IrcConnectionOptions ToConnectionOptions(NetworkConfig cfg)
     {
-        if (ViaBouncer)
-        {
-            return new IrcConnectionOptions
-            {
-                Host = BouncerHost,
-                Port = BouncerPort,
-                UseTls = true,
-                CertificateFingerprint = string.IsNullOrWhiteSpace(BouncerFingerprint) ? null : BouncerFingerprint,
-                Nick = cfg.Nick,
-                User = cfg.Username,
-                RealName = cfg.RealName,
-                SaslAccount = BouncerUser,
-                SaslPassword = BouncerPassword,
-                DisplayName = Name,
-            };
-        }
-
         // A login needs both parts: a user with an empty password connects without authentication (never PLEN 0).
         string? proxyUser = ProxyUser.Trim() is { Length: > 0 } pu && ProxyPassword.Length > 0 ? pu : null;
         return new IrcConnectionOptions
@@ -199,9 +167,6 @@ public sealed class NetworkConfig
 
     /// <summary>Width of the nick list in pixels (dragged by the user); old configs load with the default.</summary>
     public double NicksWidth { get; set; } = 176;
-
-    /// <summary>Settings of the bouncer this app runs on the same machine (Linux/macOS only).</summary>
-    public LocalBouncerSettings LocalBouncer { get; set; } = new();
 
     /// <summary>"IP para DCC": the address announced in DCC offers (NAT with open ports); empty = automatic.</summary>
     public string DccIp { get; set; } = "";
@@ -343,7 +308,7 @@ public sealed class NetworkConfig
 
     /// <summary>
     /// Writes the config to <paramref name="path"/> atomically: a temp file in the same folder, renamed over it, so a
-    /// crash or a full disk never leaves a half-written file. It holds SASL and bouncer passwords, so on Linux/macOS
+    /// crash or a full disk never leaves a half-written file. It holds SASL, server and proxy passwords, so on Linux/macOS
     /// the file is owner-only (600). Does nothing when <see cref="IsReadOnly"/>.
     /// </summary>
     public void Save(string path)
@@ -381,24 +346,4 @@ public sealed class NetworkConfig
             new NetworkEntry { Name = "Undernet",     Host = "irc.undernet.org", Port = 6697, UseTls = true },
         },
     };
-}
-
-/// <summary>The "local bouncer" option: a bouncer started by the app on this machine, listening on loopback.</summary>
-public sealed class LocalBouncerSettings
-{
-    public bool Enabled { get; set; }
-
-    /// <summary>Loopback port; 6698 so it does not clash with a local ircd on 6697.</summary>
-    public int Port { get; set; } = 6698;
-
-    /// <summary>Random login password shared by the app and its local bouncer (generated once).</summary>
-    public string Password { get; set; } = "";
-
-    /// <summary>Generates <see cref="Password"/> (24 random bytes, base64url) if it is still empty.</summary>
-    public void EnsurePassword()
-    {
-        if (Password.Length > 0) return;
-        Password = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24))
-            .Replace('+', '-').Replace('/', '_').TrimEnd('=');
-    }
 }

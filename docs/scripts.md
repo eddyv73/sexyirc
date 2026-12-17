@@ -81,7 +81,7 @@ Every event object has `network`, plus:
   is the sender, so to answer a private message use `irc.say(e.nick, …)`.
 - `text` has the colour and formatting codes removed. A missing `reason` is `null`.
 - `message` and `notice` never fire for your own lines (including what scripts send), for history
-  replayed by the bouncer or for lines from ignored users. Replying to a message therefore never loops.
+  replayed by the server (chathistory, playback) or for lines from ignored users. Replying to a message therefore never loops.
 - A DCC chat (the `=nick` buffer) fires no events, and `irc.say('=bob', …)` is refused.
 - `join`, `part` and `nick` also fire for you, with `self: true`. `disconnect` fires once for each
   `connect`.

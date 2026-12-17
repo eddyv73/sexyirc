@@ -20,7 +20,6 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
 {
     private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan LocalBouncerStartTimeout = TimeSpan.FromSeconds(5);
 
     private readonly NetworkConfig _config;
 
@@ -120,22 +119,20 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
     internal static bool ComputeOffersDisconnect(SessionState state, bool autoConnect, bool retryPending) =>
         state is SessionState.Connected or SessionState.Connecting || autoConnect || retryPending;
 
-    /// <summary>"directo", "bnc local" or "bnc &lt;host&gt;".</summary>
-    public string Via => UsesLocalBouncer ? "bnc local" : Entry.ViaBouncer ? $"bnc {Entry.BouncerHost}" : UsesProxy ? "directo · socks5" : "directo";
+    /// <summary>"directo" or "directo · socks5".</summary>
+    public string Via => UsesProxy ? "directo · socks5" : "directo";
 
-    /// <summary>This network connects through its SOCKS5 proxy: direct (not local or remote bouncer), UseProxy and a host.</summary>
-    public bool UsesProxy => !UsesLocalBouncer && !Entry.ViaBouncer && Entry.UseProxy && Entry.ProxyHost.Trim().Length > 0;
+    /// <summary>This network connects through its SOCKS5 proxy: UseProxy and a host.</summary>
+    public bool UsesProxy => Entry.UseProxy && Entry.ProxyHost.Trim().Length > 0;
 
     // DCC stays off when the settings say proxy or the live connection went through one (settings edited since).
     private bool DccBehindProxy => UsesProxy || _options?.Proxy is not null;
 
-    /// <summary>The next connection uses the shared <see cref="NetworkConfig.Nick"/> (no own nick, or through a bouncer).</summary>
-    public bool UsesSharedNick => UsesLocalBouncer || Entry.ViaBouncer || Entry.Nick.Trim().Length == 0;
+    /// <summary>The next connection uses the shared <see cref="NetworkConfig.Nick"/> (no own nick).</summary>
+    public bool UsesSharedNick => Entry.Nick.Trim().Length == 0;
 
-    // The nick the next connection asks for (a per-network nick only applies to direct connections).
-    private string ConnectNick => UsesLocalBouncer ? _config.Nick : Entry.EffectiveNick(_config);
-
-    private bool UsesLocalBouncer => LocalBouncerManager.IsSupported && _config.LocalBouncer.Enabled && Entry.UseLocalBouncer;
+    // The nick the next connection asks for.
+    private string ConnectNick => Entry.EffectiveNick(_config);
 
     /// <summary>
     /// Members of a channel buffer of this network, ops first, then voiced, then by nick: the snapshot taken with the
@@ -167,7 +164,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         foreach (var b in had) UsersChanged?.Invoke(this, b);
     }
 
-    // Without a connection no channel is joined; the rejoin (or the bouncer's burst) JOIN marks them again.
+    // Without a connection no channel is joined; the rejoin (or the server's JOIN burst) marks them again.
     private void LeaveChannels()
     {
         foreach (var b in Buffers.Where(b => b.Kind == BufferKind.Channel))
@@ -278,19 +275,18 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         catch (Exception ex)
         {
             if (ex is not ConnectRefusedException) CrashLog.Write("NetworkSession connect", ex);
-            // A refusal that retrying cannot fix (no bouncer binary, no host or fingerprint) stays Failed with its
-            // message; only a local bouncer that was slow to answer is worth another try.
+            // A refusal that retrying cannot fix (e.g. a proxy without a server) stays Failed with its message;
+            // only a transient one is worth another try.
             bool retry = ex is not ConnectRefusedException { Transient: false };
             if (generation == _generation && _wantConnected) Post(() => OnDropped(SessionState.Failed, ex.Message, retry));
             return;
         }
-        // Disconnected, or superseded by a newer attempt, while the options (local bouncer) were being prepared.
+        // Disconnected, or superseded by a newer attempt, while the options were being prepared.
         if (generation != _generation || !_wantConnected) return;
 
         var client = _clientFactory(options);
         _options = options;
         _client = client;
-        _saidBouncerLogin = false;
         Wire(client);
         await client.ConnectAsync();
     }
@@ -319,54 +315,13 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Via)));
     }
 
-    private async Task<IrcConnectionOptions> ResolveOptionsAsync()
+    private Task<IrcConnectionOptions> ResolveOptionsAsync()
     {
-        if (UsesLocalBouncer)
-            return (await PrepareLocalBouncerAsync()).ToConnectionOptions(_config);
-
         // Fails closed: a proxy without a server never turns into a direct connection that shows the real IP.
-        if (!Entry.ViaBouncer && Entry.UseProxy && string.IsNullOrWhiteSpace(Entry.ProxyHost))
+        if (Entry.UseProxy && string.IsNullOrWhiteSpace(Entry.ProxyHost))
             throw new ConnectRefusedException("proxy socks5: indica el servidor del proxy");
 
-        if (Entry.ViaBouncer)
-        {
-            if (string.IsNullOrWhiteSpace(Entry.BouncerHost))
-                throw new ConnectRefusedException("Indica la dirección del bouncer.");
-            if (string.IsNullOrWhiteSpace(Entry.BouncerFingerprint))
-                throw new ConnectRefusedException("Confirma la huella del certificado del bouncer: conecta la red desde el árbol o con guardar y conectar.");
-        }
-        return Entry.ToConnectionOptions(_config);
-    }
-
-    /// <summary>
-    /// Writes the local bouncer config, reloads it (or starts it) when needed, waits for its port and returns the
-    /// loopback entry for this network (trust on first use is not needed: its certificate is pinned).
-    /// </summary>
-    private async Task<NetworkEntry> PrepareLocalBouncerAsync()
-    {
-        if (LocalBouncerManager.FindBinary() is not { } binary)
-            throw new ConnectRefusedException("No se encontró sexyirc-bouncer junto a la app");
-
-        var manager = new LocalBouncerManager(LocalBouncerManager.DefaultConfigDir, binary);
-        await LocalBouncerManager.ConfigLock.WaitAsync();
-        try
-        {
-            await Task.Run(() => manager.EnsureStarted(_config));
-            _save(_config);                            // keeps the generated local password (and a moved port)
-        }
-        catch (LocalBouncerPortsBusyException e)
-        {
-            throw new ConnectRefusedException(e.Message);
-        }
-        finally
-        {
-            LocalBouncerManager.ConfigLock.Release();
-        }
-        if (manager.PortNotice is { } moved) AddLine(ServerBuffer, LineKind.System, "", moved);
-
-        if (!await manager.WaitUntilRunningAsync(LocalBouncerStartTimeout))
-            throw new ConnectRefusedException($"El bouncer local no respondió; revisa {manager.LogPath}", transient: true);
-        return await Task.Run(() => manager.EntryFor(Entry, _config));
+        return Task.FromResult(Entry.ToConnectionOptions(_config));
     }
 
     private void OnDropped(SessionState state, string? detail, bool retry = true)
@@ -378,7 +333,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
         StateDetail = detail;
         Lag = null;
         StopNotifyTimer();
-        IsAway = false;   // a reconnect ends away on a direct server; through a bouncer it resends 306 on attach
+        IsAway = false;   // a reconnect ends away (a server that keeps it, e.g. ZNC, resends 306)
         _whois.Clear();
         _namesRequested.Clear();
         _pendingBans.Clear();
@@ -620,7 +575,7 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
                 var line = new BufferLine(e.Time, kind, e.Sender, plain,
                     e.IsSelf, e.IsHistory, mention, NoLog: noLog, Formatted: plain == e.Text ? null : e.Text);
                 var b = RouteChat(e, fromServer);
-                // A bouncer replay of something already in the local log is not shown again.
+                // A server replay (chathistory, playback) of something already in the local log is not shown again.
                 if (line.IsHistory && Log is { } log && _config.Log && ChatLog.IsLogged(b) && log.Contains(Entry.Name, b.Name, line))
                     return;
                 b.Add(line);
@@ -746,11 +701,8 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
                     var ctx = Context(registered: State == SessionState.Connected);
                     string? serverError = c.LastServerError;
                     string? text = e.Error is null && e.Detail is null ? null : ConnectionErrorText.Describe(e.Error, e.Detail, ctx, serverError);
-                    // The bouncer login was already said when SASL failed.
-                    if (_saidBouncerLogin && text == ConnectionErrorText.BouncerCredentials) text = null;
-                    bool permanent = ConnectionErrorText.IsPermanent(e.Error, ctx, serverError) || _saidBouncerLogin;
+                    bool permanent = ConnectionErrorText.IsPermanent(e.Error, ctx, serverError);
                     OnDropped(e.State == ConnectionState.Failed ? SessionState.Failed : SessionState.Disconnected, text, retry: !permanent);
-                    if (text is null && permanent) StateDetail = ConnectionErrorText.BouncerCredentials;
                 }
                 break;
         }
@@ -773,8 +725,8 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
 
     // A notice comes from the server when: it is addressed to "*" or "AUTH" (pre-registration), or we are not
     // registered yet (no RPL_WELCOME: only the server talks to us, and it may have a dot-less name such as
-    // "homelab"), or the sender has a '.' (nicks cannot), or it is the server named by RPL_WELCOME (e.g. the
-    // bouncer's own "sexyirc-bouncer").
+    // "homelab"), or the sender has a '.' (nicks cannot), or it is the server named by RPL_WELCOME (which may
+    // have no dot either).
     private static bool IsFromServer(ChatMessageEventArgs e, string? serverName) =>
         e.IsNotice && !e.IsSelf
         && (serverName is null || e.Target is "*" || string.Equals(e.Target, "AUTH", StringComparison.OrdinalIgnoreCase)
@@ -782,7 +734,6 @@ public sealed partial class NetworkSession : INotifyPropertyChanged
 
     private ConnectionContext Context(bool registered) => new(
         _options?.Host ?? Entry.Host, _options?.Port ?? Entry.Port, _options?.UseTls ?? Entry.UseTls,
-        ViaBouncer: Entry.ViaBouncer || UsesLocalBouncer || _options?.CertificateFingerprint is { Length: > 0 },
         Registered: registered);
 
     // ---- buffers ----------------------------------------------------------

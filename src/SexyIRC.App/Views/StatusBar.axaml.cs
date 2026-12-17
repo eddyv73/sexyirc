@@ -20,7 +20,6 @@ public partial class StatusBar : UserControl
     private readonly DispatcherTimer _clock = new();
     private readonly List<Action> _unsubscribe = [];
     private SessionManager? _sessions;
-    private NetworkConfig? _config;
     private NetworkSession? _session;
     private bool _refreshQueued;
     private IDisposable? _dotBrush;
@@ -32,10 +31,9 @@ public partial class StatusBar : UserControl
         TickClock();
     }
 
-    public void Attach(SessionManager sessions, NetworkConfig config)
+    public void Attach(SessionManager sessions)
     {
         _sessions = sessions;
-        _config = config;
         sessions.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SessionManager.Active)) Refresh();
@@ -73,7 +71,7 @@ public partial class StatusBar : UserControl
         {
             NetworkText.Text = "sexyirc";
             ConnectionText.Text = "";
-            LagText.Text = UiText.Lag(null, "");
+            LagText.Text = UiText.Lag(null);
             TransportText.Text = "";
             SetAway(false);
             SetDot("DecorBrush");
@@ -83,11 +81,11 @@ public partial class StatusBar : UserControl
         Watch(s);
         WatchList(s.Buffers);
         NetworkText.Text = s.Entry.Name;
-        ConnectionText.Text = UiText.Connection(s.Via, _config?.LocalBouncer.Port ?? 6698);
+        ConnectionText.Text = s.Via;
         SetDot(s.State == SessionState.Connected ? "AccentBrush" : "DecorBrush");
-        LagText.Text = UiText.Lag(s.Lag, s.Via);
+        LagText.Text = UiText.Lag(s.Lag);
         SetAway(s.IsAway);
-        TransportText.Text = UiText.Transport(s.Entry.ViaBouncer || s.Via.StartsWith("bnc", StringComparison.Ordinal), s.Entry.UseTls);
+        TransportText.Text = UiText.Transport(s.Entry.UseTls);
 
         for (int i = 0; i < s.Buffers.Count; i++)
         {

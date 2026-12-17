@@ -295,12 +295,11 @@ public class CommandFirstUseTests
         Assert.Equal(unset, new NetworkConfig { Nick = nick }.NickUnset);
 
     [Fact]
-    public void UsesSharedNick_UnlessTheDirectNetworkHasItsOwn()
+    public void UsesSharedNick_UnlessTheNetworkHasItsOwn()
     {
         NetworkSession S(NetworkEntry e) => new(e, config, o => new IrcClient(o, _ => { }, time), a => a(), time, _ => { });
         Assert.True(S(new NetworkEntry()).UsesSharedNick);
         Assert.False(S(new NetworkEntry { Nick = "propio" }).UsesSharedNick);
-        Assert.True(S(new NetworkEntry { Nick = "propio", ViaBouncer = true }).UsesSharedNick);
     }
 
     [Fact]

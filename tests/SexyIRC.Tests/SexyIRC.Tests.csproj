@@ -21,7 +21,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SexyIRC.Core\SexyIRC.Core.csproj" />
-    <ProjectReference Include="..\..\src\SexyIRC.Bouncer\SexyIRC.Bouncer.csproj" />
     <ProjectReference Include="..\..\src\SexyIRC.App\SexyIRC.App.csproj" />
     <ProjectReference Include="..\..\tools\SexyIRC.ArtMaker\SexyIRC.ArtMaker.csproj" />
     <ProjectReference Include="..\..\tools\SexyIRC.GifMaker\SexyIRC.GifMaker.csproj" />

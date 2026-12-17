@@ -53,7 +53,7 @@ public sealed class NotifyTracker
 
     /// <summary>
     /// Applies a 303 against the oldest pending chunk. A reply with a nick outside that chunk is somebody else's
-    /// (another client of the bouncer): ignored without consuming the chunk.
+    /// (another client sharing the connection, e.g. through ZNC): ignored without consuming the chunk.
     /// </summary>
     public IReadOnlyList<NotifyChange> OnIson(string reply)
     {

@@ -13,14 +13,13 @@ public class IrcConnectionFailureTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
-    private static IrcConnectionOptions Options(int port, bool tls, TimeSpan? connect = null, string? pin = null, bool allowInvalid = false) => new()
+    private static IrcConnectionOptions Options(int port, bool tls, TimeSpan? connect = null, bool allowInvalid = false) => new()
     {
         Host = "127.0.0.1",
         Port = port,
         UseTls = tls,
         Nick = "nova",
         ConnectTimeout = connect ?? TimeSpan.FromSeconds(10),
-        CertificateFingerprint = pin,
         AllowInvalidCertificate = allowInvalid,
     };
 
@@ -57,21 +56,7 @@ public class IrcConnectionFailureTests
         await using var conn = new IrcConnection(Options(port, tls: true));
         var ex = await Assert.ThrowsAsync<TlsFailureException>(() => conn.ConnectAsync().WaitAsync(Timeout));
         Assert.True(ex.CertificateRejected);
-        Assert.False(ex.Pinned);
         Assert.NotEqual(SslPolicyErrors.None, ex.CertificateErrors);
-        await IgnoreErrors(server);
-    }
-
-    [Fact]
-    public async Task Tls_PinnedFingerprintMismatch_IsRejectedAsPinned()
-    {
-        using var cert = MakeCert();
-        using var other = MakeCert();
-        var (port, server) = TlsServer(cert);
-        await using var conn = new IrcConnection(Options(port, tls: true, pin: CertificatePinning.Fingerprint(other)));
-        var ex = await Assert.ThrowsAsync<TlsFailureException>(() => conn.ConnectAsync().WaitAsync(Timeout));
-        Assert.True(ex.CertificateRejected);
-        Assert.True(ex.Pinned);
         await IgnoreErrors(server);
     }
 

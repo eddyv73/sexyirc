@@ -270,7 +270,7 @@ public class CommandProcessorTests
     {
         var (m, s, p) = await Setup(connect: false);
         s.ResolveOptions = _ => Task.FromException<IrcConnectionOptions>(
-            new NetworkSession.ConnectRefusedException("Indica la dirección del bouncer.", transient: false));
+            new NetworkSession.ConnectRefusedException("proxy socks5: indica el servidor del proxy", transient: false));
         await m.ConnectAsync(s);
         Assert.Equal(SessionState.Failed, s.State);
 

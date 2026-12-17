@@ -374,7 +374,7 @@ public sealed class IrcClient : IAsyncDisposable
                 _capNegotiating = false;
                 ServerName = m.Prefix;
                 // The welcome's target is our nick as the server knows it (it may differ from the one we
-                // asked for, e.g. through a bouncer whose upstream nick is different).
+                // asked for, e.g. through ZNC or soju when the upstream nick is different).
                 if (m.GetParam(0) is { Length: > 0 } me && me != "*") Nick = me;
                 StopRegistrationTimer();
                 if (UseSasl && !_saslReported && !_enabledCaps.Contains("sasl"))
@@ -666,7 +666,7 @@ public sealed class IrcClient : IAsyncDisposable
         bool isSelf = isSelfSender;
         MessageScope scope = toChannel ? MessageScope.Channel : MessageScope.Private;
         // For a private message the conversation key is the other party: the sender, or the
-        // recipient when it is our own line (echo-message, or sent from another bouncer client).
+        // recipient when it is our own line (echo-message, or sent from another client of the same account).
         string convo = toChannel || isSelf ? target : sender;
         m.Tags.TryGetValue("msgid", out string? msgId);
         ChatMessage?.Invoke(this, new ChatMessageEventArgs(

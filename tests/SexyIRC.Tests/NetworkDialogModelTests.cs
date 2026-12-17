@@ -17,9 +17,9 @@ public class NetworkDialogModelTests
         },
     };
 
-    private static NetworkDialogModel NewNetwork(NetworkConfig config, bool localSupported = true)
+    private static NetworkDialogModel NewNetwork(NetworkConfig config)
     {
-        var m = new NetworkDialogModel(config, existing: null, localSupported)
+        var m = new NetworkDialogModel(config, existing: null)
         {
             Name = "OFTC",
             Host = "irc.oftc.net",
@@ -37,7 +37,6 @@ public class NetworkDialogModelTests
     public void Proxy_Validation(string host, string port, string user, string pass, string error)
     {
         var m = NewNetwork(Config());
-        m.Tab = NetworkDialogTab.Direct;
         m.UseProxy = true;
         (m.ProxyHost, m.ProxyPort, m.ProxyUser, m.ProxyPassword) = (host, port, user, pass);
         Assert.Contains(error, m.Validate());
@@ -66,21 +65,6 @@ public class NetworkDialogModelTests
         Assert.DoesNotContain(NetworkDialogModel.ProxyLoginLengthError, m.Validate());
     }
 
-    [Theory]
-    [InlineData(NetworkDialogTab.RemoteBouncer)]
-    [InlineData(NetworkDialogTab.LocalBouncer)]
-    public void Proxy_NotValidated_OnBouncerTabs(NetworkDialogTab tab)
-    {
-        var m = NewNetwork(Config());
-        m.Tab = tab;
-        m.BouncerHost = "bnc.example";
-        m.BouncerUser = "nova/homelab";
-        m.BouncerPassword = "pw";
-        m.UseProxy = true;
-        m.ProxyHost = "";
-        Assert.Empty(m.Validate());
-    }
-
     [Fact]
     public void Apply_WritesProxyFields_AndLoadsThemBack()
     {
@@ -90,7 +74,7 @@ public class NetworkDialogModelTests
         var e = m.Apply(new NetworkEntry());
         Assert.True(e.UseProxy);
         Assert.Equal(("127.0.0.1", 9050, "nova", " pw "), (e.ProxyHost, e.ProxyPort, e.ProxyUser, e.ProxyPassword));
-        var back = new NetworkDialogModel(Config(), e, true);
+        var back = new NetworkDialogModel(Config(), e);
         Assert.Equal((true, "127.0.0.1", "9050", "nova", " pw "), (back.UseProxy, back.ProxyHost, back.ProxyPort, back.ProxyUser, back.ProxyPassword));
     }
 
@@ -112,7 +96,7 @@ public class NetworkDialogModelTests
     [Fact]
     public void Validate_NameOfALiveSession_Fails()
     {
-        var m = new NetworkDialogModel(Config(), existing: null, localBouncerSupported: true, extraNames: ["irc.homelab.example"])
+        var m = new NetworkDialogModel(Config(), existing: null, extraNames: ["irc.homelab.example"])
         {
             Name = " IRC.homelab.example ",
             Host = "irc.homelab.example",
@@ -135,7 +119,7 @@ public class NetworkDialogModelTests
     public void Validate_EditingKeepsItsOwnName()
     {
         var config = Config();
-        var m = new NetworkDialogModel(config, config.Networks[1], localBouncerSupported: true);
+        var m = new NetworkDialogModel(config, config.Networks[1]);
 
         Assert.Equal("Libera.Chat", m.Name);
         Assert.Empty(m.Validate());
@@ -191,31 +175,6 @@ public class NetworkDialogModelTests
     }
 
     [Fact]
-    public void Validate_RemoteBouncer_NeedsAddressPortUserAndPassword()
-    {
-        var m = NewNetwork(Config());
-        m.Tab = NetworkDialogTab.RemoteBouncer;
-        m.Host = "";                                   // the upstream server is the bouncer's business
-        m.BouncerHost = "";
-        m.BouncerPort = "99999";
-        m.BouncerUser = "";
-        m.BouncerPassword = "";
-
-        var errors = m.Validate();
-
-        Assert.DoesNotContain(NetworkDialogModel.EmptyHostError, errors);
-        Assert.Contains(NetworkDialogModel.EmptyBouncerHostError, errors);
-        Assert.Contains(NetworkDialogModel.BouncerPortError, errors);
-        Assert.Contains(NetworkDialogModel.BouncerLoginError, errors);
-
-        m.BouncerHost = "pi.example.lan";
-        m.BouncerPort = "6697";
-        m.BouncerUser = "nova/homelab@laptop";
-        m.BouncerPassword = "pw";
-        Assert.Empty(m.Validate());
-    }
-
-    [Fact]
     public void Validate_EmptyNick_Fails()
     {
         var m = NewNetwork(Config());
@@ -225,186 +184,28 @@ public class NetworkDialogModelTests
     }
 
     [Fact]
-    public void Apply_RemoteTab_SetsViaBouncer()
+    public void Apply_WritesServerFields()
     {
         var m = NewNetwork(Config());
-        m.Tab = NetworkDialogTab.RemoteBouncer;
-        m.BouncerHost = " pi.example.lan ";
-        m.BouncerPort = "7000";
-        m.BouncerUser = "nova/homelab@laptop";
-        m.BouncerPassword = "pw";
-        var entry = new NetworkEntry { UseLocalBouncer = true };
-
-        m.Apply(entry);
-
-        Assert.True(entry.ViaBouncer);
-        Assert.False(entry.UseLocalBouncer);
-        Assert.Equal("pi.example.lan", entry.BouncerHost);
-        Assert.Equal(7000, entry.BouncerPort);
-        Assert.Equal("nova/homelab@laptop", entry.BouncerUser);
-        Assert.Equal("pw", entry.BouncerPassword);
-        Assert.Equal("OFTC", entry.Name);
-    }
-
-    [Fact]
-    public void Apply_LocalTab_SetsUseLocalBouncer()
-    {
-        var m = NewNetwork(Config());
-        m.Tab = NetworkDialogTab.LocalBouncer;
+        m.Port = "6667";
+        m.UseTls = false;
+        m.AllowInvalidCertificate = true;
         m.UseSasl = true;
         m.SaslAccount = "nova";
         m.SaslPassword = "pw";
         m.Autojoin = "#a #b";
-        var entry = new NetworkEntry { ViaBouncer = true };
+        var entry = new NetworkEntry();
 
         m.Apply(entry);
 
-        Assert.True(entry.UseLocalBouncer);
-        Assert.False(entry.ViaBouncer);
+        Assert.Equal("OFTC", entry.Name);
         Assert.Equal("irc.oftc.net", entry.Host);
-        Assert.Equal(6697, entry.Port);
         Assert.True(entry.UseSasl);
         Assert.Equal("nova", entry.SaslAccount);
         Assert.Equal("#a #b", entry.Autojoin);
-    }
-
-    [Fact]
-    public void Apply_DirectTab_ClearsBouncerFlags()
-    {
-        var m = NewNetwork(Config());
-        m.Tab = NetworkDialogTab.Direct;
-        m.Port = "6667";
-        m.UseTls = false;
-        m.AllowInvalidCertificate = true;
-        var entry = new NetworkEntry { ViaBouncer = true, UseLocalBouncer = true };
-
-        m.Apply(entry);
-
-        Assert.False(entry.ViaBouncer);
-        Assert.False(entry.UseLocalBouncer);
         Assert.Equal(6667, entry.Port);
         Assert.False(entry.UseTls);
         Assert.True(entry.AllowInvalidCertificate);
-    }
-
-    [Theory]
-    [InlineData(false, false, NetworkDialogTab.Direct)]
-    [InlineData(true, false, NetworkDialogTab.RemoteBouncer)]
-    [InlineData(false, true, NetworkDialogTab.LocalBouncer)]
-    [InlineData(true, true, NetworkDialogTab.LocalBouncer)]
-    public void Tab_StartsFromTheEntry(bool viaBouncer, bool useLocalBouncer, NetworkDialogTab expected)
-    {
-        var config = Config();
-        config.LocalBouncer.Enabled = true;
-        var entry = config.Networks[0];
-        entry.ViaBouncer = viaBouncer;
-        entry.UseLocalBouncer = useLocalBouncer;
-
-        Assert.Equal(expected, new NetworkDialogModel(config, entry, localBouncerSupported: true).Tab);
-    }
-
-    [Theory]
-    [InlineData(true, NetworkDialogTab.RemoteBouncer)]
-    [InlineData(false, NetworkDialogTab.Direct)]
-    public void Tab_LocalBouncerOff_StartsFromTheEffectiveMode(bool viaBouncer, NetworkDialogTab expected)
-    {
-        var config = Config();
-        config.LocalBouncer.Enabled = false;
-        var entry = config.Networks[0];
-        entry.UseLocalBouncer = true;                  // stale mark: the session does not use the local bouncer
-        entry.ViaBouncer = viaBouncer;
-
-        Assert.Equal(expected, new NetworkDialogModel(config, entry, localBouncerSupported: true).Tab);
-    }
-
-    [Fact]
-    public void ApplyIdentity_LocalTabWhileOff_ClearsTheStaleMarkOfOtherNetworks()
-    {
-        var config = Config();
-        config.LocalBouncer.Enabled = false;
-        config.Networks[1].UseLocalBouncer = true;     // Libera.Chat: stale, connects directly today
-        config.Networks[1].ViaBouncer = true;
-        var m = new NetworkDialogModel(config, config.Networks[0], localBouncerSupported: true)
-        {
-            Tab = NetworkDialogTab.LocalBouncer,
-        };
-
-        var edited = m.Apply(config.Networks[0].Clone());
-        m.ApplyIdentity(config);
-
-        Assert.True(config.LocalBouncer.Enabled);
-        Assert.True(edited.UseLocalBouncer);
-        Assert.False(config.Networks[1].UseLocalBouncer);
-        Assert.True(config.Networks[1].ViaBouncer);    // still remote, as before
-    }
-
-    [Fact]
-    public void ApplyIdentity_LocalTabWhileOn_LeavesOtherLocalNetworks()
-    {
-        var config = Config();
-        config.LocalBouncer.Enabled = true;
-        config.Networks[1].UseLocalBouncer = true;
-        var m = new NetworkDialogModel(config, config.Networks[0], localBouncerSupported: true)
-        {
-            Tab = NetworkDialogTab.LocalBouncer,
-        };
-
-        m.ApplyIdentity(config);
-
-        Assert.True(config.Networks[1].UseLocalBouncer);
-    }
-
-    [Theory]
-    [InlineData(NetworkDialogTab.Direct)]
-    [InlineData(NetworkDialogTab.RemoteBouncer)]
-    public void ApplyIdentity_OtherTabs_LeaveOtherNetworksAndTheSwitch(NetworkDialogTab tab)
-    {
-        var config = Config();
-        config.LocalBouncer.Enabled = true;
-        config.Networks[0].UseLocalBouncer = true;
-        config.Networks[1].UseLocalBouncer = true;
-        var m = new NetworkDialogModel(config, config.Networks[0], localBouncerSupported: true) { Tab = tab };
-
-        var edited = m.Apply(config.Networks[0].Clone());
-        m.ApplyIdentity(config);
-
-        Assert.False(edited.UseLocalBouncer);          // only the edited entry leaves the local bouncer
-        Assert.True(config.Networks[1].UseLocalBouncer);
-        Assert.True(config.LocalBouncer.Enabled);
-    }
-
-    [Fact]
-    public void Tab_LocalBouncerNotSupported_FallsBackAndCannotBeChosen()
-    {
-        var config = Config();
-        config.LocalBouncer.Enabled = true;
-        config.Networks[0].UseLocalBouncer = true;
-        var m = new NetworkDialogModel(config, config.Networks[0], localBouncerSupported: false);
-
-        Assert.Equal(NetworkDialogTab.Direct, m.Tab);
-        m.Tab = NetworkDialogTab.LocalBouncer;
-        Assert.Equal(NetworkDialogTab.Direct, m.Tab);
-    }
-
-    [Fact]
-    public void Apply_DifferentBouncer_ForgetsThePinnedFingerprint()
-    {
-        var config = Config();
-        var entry = config.Networks[0];
-        entry.ViaBouncer = true;
-        entry.BouncerHost = "pi.example.lan";
-        entry.BouncerPort = 6697;
-        entry.BouncerUser = "nova/homelab";
-        entry.BouncerPassword = "pw";
-        entry.BouncerFingerprint = "AA:BB";
-
-        var same = new NetworkDialogModel(config, entry, localBouncerSupported: true);
-        Assert.Equal("AA:BB", same.Apply(new NetworkEntry()).BouncerFingerprint);
-        Assert.False(same.NeedsFingerprint);
-
-        var moved = new NetworkDialogModel(config, entry, localBouncerSupported: true) { BouncerHost = "PI.casa.lan", BouncerPort = "7000" };
-        Assert.Equal("", moved.Apply(new NetworkEntry()).BouncerFingerprint);
-        Assert.True(moved.NeedsFingerprint);
     }
 
     [Fact]
@@ -412,7 +213,7 @@ public class NetworkDialogModelTests
     {
         var config = Config();
         config.Networks[0].AutoConnect = true;
-        var m = new NetworkDialogModel(config, config.Networks[0], localBouncerSupported: true);
+        var m = new NetworkDialogModel(config, config.Networks[0]);
 
         var copy = m.Apply(config.Networks[0].Clone());
 
@@ -421,22 +222,21 @@ public class NetworkDialogModelTests
     }
 
     [Fact]
-    public void ApplyIdentity_WritesNickUserRealName_AndEnablesLocalBouncerForTheLocalTab()
+    public void ApplyIdentity_WritesNickUserRealName()
     {
         var config = Config();
         var m = NewNetwork(config);
         m.Nick = " nova2 ";
         m.Username = "";
         m.RealName = "Nova Dos";
-        m.Tab = NetworkDialogTab.LocalBouncer;
 
         m.ApplyIdentity(config);
 
         Assert.Equal("nova2", config.Nick);
         Assert.Equal("kuser", config.Username);        // empty keeps the old value
         Assert.Equal("Nova Dos", config.RealName);
-        Assert.True(config.LocalBouncer.Enabled);
     }
+
     [Fact]
     public void PerNetworkIdentityAndServerPassword_LoadAndApply()
     {
@@ -446,7 +246,7 @@ public class NetworkDialogModelTests
         e.User = "admin/one";
         e.RealName = "Net Name";
         e.ServerPassword = "fake-pw";
-        var m = new NetworkDialogModel(config, e, localBouncerSupported: true);
+        var m = new NetworkDialogModel(config, e);
 
         Assert.Equal(("netnick", "admin/one", "Net Name", "fake-pw"), (m.NetworkNick, m.NetworkUser, m.NetworkRealName, m.ServerPassword));
 
@@ -476,13 +276,13 @@ public class NetworkDialogModelTests
 
     [Fact] public void Presets_OnlyWhenAdding()
     {
-        Assert.True(new NetworkDialogModel(Config(), null, true).OffersPresets);
-        Assert.False(new NetworkDialogModel(Config(), Config().Networks[0], true).OffersPresets);
+        Assert.True(new NetworkDialogModel(Config(), null).OffersPresets);
+        Assert.False(new NetworkDialogModel(Config(), Config().Networks[0]).OffersPresets);
     }
 
     [Fact] public void ApplyPreset_FillsServer_AndNameWhenFree()
     {
-        var m = new NetworkDialogModel(Config(), null, true) { Name = "", UseTls = false };
+        var m = new NetworkDialogModel(Config(), null) { Name = "", UseTls = false };
         m.ApplyPreset(NetworkPresets.All.Single(p => p.Name == "OFTC"));
         Assert.Equal(("OFTC", "irc.oftc.net", "6697", true), (m.Name, m.Host, m.Port, m.UseTls));
         m.ApplyPreset(NetworkPresets.All.Single(p => p.Name == "QuakeNet"));
@@ -494,7 +294,7 @@ public class NetworkDialogModelTests
 
     [Fact] public void ApplyPreset_AlwaysSetsTheCertificateFlag()
     {
-        var m = new NetworkDialogModel(Config(), null, true);
+        var m = new NetworkDialogModel(Config(), null);
         m.ApplyPreset(NetworkPresets.All.Single(p => p.Name == "EFnet"));
         Assert.True(m.AllowInvalidCertificate);
         m.ApplyPreset(NetworkPresets.All.Single(p => p.Name == "Libera.Chat"));
@@ -506,7 +306,7 @@ public class NetworkDialogModelTests
     {
         var config = Config();
         config.Networks[0].AltNick = "nova_";
-        var m = new NetworkDialogModel(config, config.Networks[0], localBouncerSupported: true);
+        var m = new NetworkDialogModel(config, config.Networks[0]);
         Assert.Equal("nova_", m.AltNick);
 
         m.AltNick = "  nova__ ";
@@ -543,18 +343,6 @@ public class NetworkDialogModelTests
         else Assert.Contains(errors, e => e.StartsWith(error, StringComparison.Ordinal));
     }
 
-    [Theory]
-    [InlineData(NetworkDialogTab.LocalBouncer)]
-    [InlineData(NetworkDialogTab.RemoteBouncer)]
-    public void Validate_OwnNicks_IgnoredOnBouncerTabs(NetworkDialogTab tab)
-    {
-        var m = NewNetwork(Config());
-        (m.BouncerHost, m.BouncerPort, m.BouncerUser, m.BouncerPassword) = ("pi.lan", "6697", "nova", "pw");
-        m.Tab = tab;
-        (m.NetworkNick, m.AltNick) = ("1bad", "bad nick");
-        Assert.Empty(m.Validate());
-    }
-
     [Fact]
     public void ConnectCommands_TrimmedWithoutEmptyLines_AndLoadedBack()
     {
@@ -567,19 +355,14 @@ public class NetworkDialogModelTests
         Assert.Equal(["/msg NickServ IDENTIFY x", "/mode nova +x"], entry.ConnectCommands);
 
         config.Networks.Add(entry);
-        var again = new NetworkDialogModel(config, entry, localBouncerSupported: true);
+        var again = new NetworkDialogModel(config, entry);
         Assert.Equal("/msg NickServ IDENTIFY x\n/mode nova +x", again.ConnectCommands);
     }
 
-    [Theory]
-    [InlineData(NetworkDialogTab.Direct)]
-    [InlineData(NetworkDialogTab.LocalBouncer)]
-    [InlineData(NetworkDialogTab.RemoteBouncer)]
-    public void ConnectCommands_EachLineMustBeACommand_OnEveryTab(NetworkDialogTab tab)
+    [Fact]
+    public void ConnectCommands_EachLineMustBeACommand()
     {
         var m = NewNetwork(Config());
-        (m.BouncerHost, m.BouncerPort, m.BouncerUser, m.BouncerPassword) = ("pi.lan", "6697", "nova", "pw");
-        m.Tab = tab;
         m.ConnectCommands = "/join #a\n\nmsg NickServ hola";
         Assert.Contains(NetworkDialogModel.ConnectCommandError(2), m.Validate());
     }
@@ -596,42 +379,5 @@ public class NetworkDialogModelTests
         var errors = m.Validate();
         if (valid) Assert.Empty(errors);
         else Assert.Equal([NetworkDialogModel.AutojoinError("priv")], errors);
-    }
-
-    [Fact]
-    public void Validate_Autojoin_IgnoredOnTheRemoteTab()
-    {
-        var m = NewNetwork(Config());
-        (m.BouncerHost, m.BouncerPort, m.BouncerUser, m.BouncerPassword) = ("pi.lan", "6697", "nova", "pw");
-        m.Tab = NetworkDialogTab.RemoteBouncer;
-        m.Autojoin = "lobby";
-        Assert.Empty(m.Validate());
-    }
-
-    [Fact]
-    public void ForgetFingerprint_ClearsItOnSave_SoItIsConfirmedAgain()
-    {
-        var config = Config();
-        var entry = config.Networks[0];
-        (entry.ViaBouncer, entry.BouncerHost, entry.BouncerPort) = (true, "pi.example.lan", 6697);
-        (entry.BouncerUser, entry.BouncerPassword, entry.BouncerFingerprint) = ("nova/homelab", "pw", "AA:BB");
-
-        var m = new NetworkDialogModel(config, entry, localBouncerSupported: true);
-        Assert.True(m.CanForgetFingerprint);
-        Assert.False(m.NeedsFingerprint);
-
-        m.ForgetFingerprint();
-        Assert.False(m.CanForgetFingerprint);
-        Assert.True(m.NeedsFingerprint);
-        Assert.Equal("AA:BB", entry.BouncerFingerprint);                 // untouched until saved
-        Assert.Equal("", m.Apply(entry.Clone()).BouncerFingerprint);
-    }
-
-    [Fact]
-    public void ForgetFingerprint_NothingPinned_CannotForget()
-    {
-        var m = NewNetwork(Config());
-        m.Tab = NetworkDialogTab.RemoteBouncer;
-        Assert.False(m.CanForgetFingerprint);
     }
 }

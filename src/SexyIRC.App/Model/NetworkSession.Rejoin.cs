@@ -16,8 +16,6 @@ public sealed partial class NetworkSession
     // Keys used for channels (autojoin "#c:clave", /join #c clave, OpenChannels).
     private readonly Dictionary<string, string> _channelKeys = new(StringComparer.OrdinalIgnoreCase);
     private ITimer? _openChannelsSaveTimer;
-    // The bouncer login failure was already said (SASL 904 through a bouncer): the drop does not repeat it nor retry.
-    private bool _saidBouncerLogin;
 
     /// <summary>
     /// A connect command (<see cref="NetworkEntry.ConnectCommands"/>) to run as if typed in the server buffer; raised
@@ -53,8 +51,7 @@ public sealed partial class NetworkSession
 
     /// <summary>
     /// At the welcome: joins the channels we were in before the drop and <see cref="NetworkEntry.OpenChannels"/>,
-    /// except those the client already joins as autojoin. Through a bouncer nothing is sent: the bouncer keeps the
-    /// channels and replays their JOIN.
+    /// except those the client already joins as autojoin.
     /// </summary>
     private void Rejoin(IrcClient c)
     {
@@ -66,15 +63,12 @@ public sealed partial class NetworkSession
 
         _awaitingRejoin.Clear();
         _awaitingRejoin.UnionWith(_rejoin.Keys);
-        if (!Context(registered: true).ViaBouncer)
-        {
-            var skip = autojoin.Select(t => t.Channel).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var targets = _rejoin.Keys
-                .Concat(IrcJoin.ParseAll(OpenChannels).Select(t => t.Channel))
-                .Where(ch => !skip.Contains(ch))
-                .Select(ch => new JoinTarget(ch, _channelKeys.GetValueOrDefault(ch)));
-            foreach (string line in IrcJoin.Lines(targets)) c.Send(line);
-        }
+        var skip = autojoin.Select(t => t.Channel).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targets = _rejoin.Keys
+            .Concat(IrcJoin.ParseAll(OpenChannels).Select(t => t.Channel))
+            .Where(ch => !skip.Contains(ch))
+            .Select(ch => new JoinTarget(ch, _channelKeys.GetValueOrDefault(ch)));
+        foreach (string line in IrcJoin.Lines(targets)) c.Send(line);
         _rejoin.Clear();
     }
 
@@ -191,15 +185,6 @@ public sealed partial class NetworkSession
 
     // ---- registration problems --------------------------------------------
 
-    private void OnProblem(IrcProblemEventArgs e)
-    {
-        bool viaBouncer = Context(registered: false).ViaBouncer;
-        if (viaBouncer && e.Kind == IrcProblem.SaslFailed)
-        {
-            if (_saidBouncerLogin) return;
-            _saidBouncerLogin = true;
-            StateDetail = ConnectionErrorText.BouncerCredentials;
-        }
-        AddLine(ServerBuffer, LineKind.System, "", ConnectionErrorText.Sasl(e.Kind, e.Code, viaBouncer));
-    }
+    private void OnProblem(IrcProblemEventArgs e) =>
+        AddLine(ServerBuffer, LineKind.System, "", ConnectionErrorText.Sasl(e.Kind, e.Code));
 }

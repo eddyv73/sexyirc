@@ -1,26 +1,22 @@
 [English](README.md) · **Español**
 
 <p align="center">
-  <img src="docs/assets/banner.png" alt="SexyIRC — IRC moderno, bouncer integrado, hecho para el teclado" width="100%">
+  <img src="docs/assets/banner.png" alt="SexyIRC — IRC moderno, scripts y DCC, hecho para el teclado" width="100%">
 </p>
 
 # SexyIRC
 
 SexyIRC es un cliente IRC de escritorio con cara de terminal moderna: fondo casi negro, IBM Plex Mono,
-una sola línea de acento y todo a un atajo de distancia. Se conecta a varias redes a la vez y trae su
-propio bouncer, que puede correr en la misma máquina o en una Raspberry Pi, así que al volver ves lo que
-se dijo mientras no estabas, con la hora original. Está escrito en C# / .NET 10 con Avalonia, para macOS, Linux y Windows.
+una sola línea de acento y todo a un atajo de distancia. Se conecta a varias redes a la vez, guarda un log
+local y muestra el historial que reenvía el servidor (chathistory, playback de ZNC) con la hora original. Está escrito en C# / .NET 10 con Avalonia, para macOS, Linux y Windows.
 
 ## Qué tiene
 
 - **Terminal moderna**: árbol de redes y canales numerados, rejilla de hora · nick · texto, barra de estado
   con los buffers de la red activa, y cuatro acentos (verde, ámbar, azul, rosa).
 - **Varias redes a la vez**: cada una con su conexión; agregar o editar una red no corta las demás.
-- **Bouncer integrado**: `sexyirc-bouncer` se queda conectado por ti. En modo *local* lo arranca la app en tu
-  computadora (macOS y Linux); en modo *remoto* lo dejas corriendo en una Pi o un servidor, y la app fija
-  la huella de su certificado.
-- **Historial "mientras no estabas"**: lo que el bouncer guardó aparece en un bloque aparte, con la hora
-  original, y `[marcar leído]` lo pliega.
+- **Historial "mientras no estabas"**: el historial que reenvía el servidor (`chathistory` de IRCv3, o el
+  playback de ZNC/soju) aparece en un bloque aparte, con la hora original, y `[marcar leído]` lo pliega.
 - **Protocolo a la vista**: modos y expulsiones como líneas legibles, errores del servidor traducidos, WHOIS en bloque,
   respuestas CTCP y ignorados por red (nicks y máscaras).
 - **Ctrl+K**: una paleta para saltar a cualquier canal, nick o red, correr comandos y cambiar el acento.
@@ -36,7 +32,7 @@ se dijo mientras no estabas, con la hora original. Está escrito en C# / .NET 10
 - **Sonido de alerta**: el sonido del sistema en menciones y privados (como máximo cada 10 s; `sonido: activado | desactivado`
   en la paleta).
 - **Log local**: un archivo por canal y día en la carpeta `logs/` junto a `networks.json`, con las últimas 200
-  líneas al abrir un buffer y sin duplicar el historial del bouncer; nunca se guarda lo enviado a
+  líneas al abrir un buffer y sin duplicar el historial que reenvía el servidor; nunca se guarda lo enviado a
   NickServ/ChanServ. En la paleta: `log: …` y `abrir carpeta de logs`.
 - **Saltar a actividad**: un atajo te lleva al buffer con mensajes sin leer.
 - **Bordes arrastrables**: arrastra los bordes del árbol y de la lista de nicks para cambiar su ancho; doble clic lo restablece.
@@ -52,49 +48,31 @@ se dijo mientras no estabas, con la hora original. Está escrito en C# / .NET 10
 - **Palabras resaltadas**: `/highlight add|del|list palabra` hace que más palabras cuenten como mención.
 - **Aviso de amigos**: `/notify add|del|list nick` te avisa cuando un nick se conecta o se va (MONITOR, o ISON cada 60 s).
 - **Lista de bans**: `/banlist [#canal]` abre un panel con los bans, y `[quitar]` quita uno si eres operador.
-- **Proxy SOCKS5**: por red directa (host, puerto, usuario y contraseña opcionales). El nombre se resuelve en el
-  proxy, así funciona `.onion` con Tor. Nunca se usa para el bouncer.
+- **Proxy SOCKS5**: por red (host, puerto, usuario y contraseña opcionales). El nombre se resuelve en el
+  proxy, así funciona `.onion` con Tor.
 - **DCC**: archivos y chat directo. Nada se acepta solo (`[aceptar] [rechazar]`); los archivos se guardan en
   `~/Downloads/SexyIRC/` sin sobrescribir nada, pasivo primero, sin reanudar.
 - **Scripts en JavaScript** (Jint): archivos `.js` en `scripts/`, sin acceso a archivos, red ni procesos; mira
   [`docs/scripts.md`](docs/scripts.md).
-- **También con el bouncer**: todo esto funciona también a través del bouncer, incluido uno de v0.1.0.
+- **IRCv3**: SASL, server-time, echo-message, away-notify, MONITOR y lotes `chathistory`; ZNC o soju funcionan
+  como servidores normales (contraseña del servidor o SASL).
 
 ## Capturas
 
 ![Ventana principal: dos redes, el bloque "mientras no estabas" y en vivo](docs/assets/screenshots/main.png)
-*Dos redes a la vez: homelab por el bouncer local y Libera.Chat directo.*
+*Dos redes a la vez: homelab y Libera.Chat.*
 
 | | |
 |---|---|
-| ![Paleta Ctrl+K: escribir "dev" y Enter salta a #dev](docs/assets/screenshots/palette.gif) | ![Al reconectar llega el historial del bouncer; marcar leído lo pliega](docs/assets/screenshots/history.gif) |
+| ![Paleta Ctrl+K: escribir "dev" y Enter salta a #dev](docs/assets/screenshots/palette.gif) | ![Al reconectar llega el historial del servidor; marcar leído lo pliega](docs/assets/screenshots/history.gif) |
 | *Ctrl+K → "dev" → Enter.* | *Al reconectar: "mientras no estabas", y `[marcar leído]` lo pliega.* |
 | ![Acentos: verde, ámbar, azul y rosa](docs/assets/screenshots/accent.gif) | ![Buscar en el buffer con Ctrl+F](docs/assets/screenshots/search.png) |
 | *Acento verde → ámbar → azul → rosa, en vivo.* | *Ctrl+F resalta las coincidencias; Enter / Shift+Enter para moverse.* |
-| ![La paleta abierta](docs/assets/screenshots/palette.png) | ![Diálogo de red en la pestaña bouncer local](docs/assets/screenshots/dialog.png) |
-| *La paleta: primero lo que tiene mensajes sin leer.* | *Agregar o editar una red: directa, bouncer local o bouncer remoto.* |
+| ![La paleta abierta](docs/assets/screenshots/palette.png) | ![Diálogo de red](docs/assets/screenshots/dialog.png) |
+| *La paleta: primero lo que tiene mensajes sin leer.* | *Agregar o editar una red: servidor, TLS, SASL, proxy, órdenes al conectar y su propia identidad.* |
 
 ![La misma ventana con el acento ámbar](docs/assets/screenshots/main-amber.png)
 *El acento ámbar.*
-
-## Cómo funciona el bouncer
-
-![La laptop dormida, el bouncer conectado a IRC](docs/assets/bouncer.png)
-
-Un bouncer es un pequeño servidor que se queda conectado a IRC en tu lugar. SexyIRC se conecta al bouncer en
-vez de a la red: cuando cierras la laptop, el bouncer sigue en los canales y guarda todo; cuando vuelves, te
-manda lo que te perdiste con la hora original y la app lo muestra como "mientras no estabas". Cada
-dispositivo tiene su propia marca de lectura, así que el teléfono y la laptop reciben cada uno lo suyo.
-
-- **Bouncer local**: la app lo arranca en tu computadora. Sigue conectado aunque cierres SexyIRC, pero no
-  mientras la computadora duerme. No está disponible en Windows.
-- **Bouncer remoto**: `sexyirc-bouncer` en una Raspberry Pi o un servidor, siempre encendido. `sexyirc-bouncer
-  init` hace unas preguntas, escribe la config e imprime lo que hay que poner en la app. La primera conexión te
-  muestra la huella de su certificado (`sexyirc-bouncer fingerprint` la imprime en el servidor); desde ahí
-  SexyIRC solo acepta ese.
-
-De cero a un bouncer funcionando en una Raspberry Pi en unos 15 minutos, más systemd/launchd, solución de
-problemas y otros clientes (Halloy y compañía): [`docs/bouncer.md`](docs/bouncer.md) (en inglés).
 
 ## Instalar
 
@@ -107,18 +85,16 @@ Baja el archivo de tu plataforma desde [Releases](https://github.com/eddyv73/sex
 | Linux x64 | `sexyirc-linux-x64.tar.gz` |
 | Linux arm64 (Raspberry Pi OS 64-bit) | `sexyirc-linux-arm64.tar.gz` |
 | Windows x64 | `sexyirc-windows-x64.zip` |
-| Solo el bouncer | `sexyirc-bouncer-<linux-arm64 \| linux-x64 \| osx-arm64 \| osx-x64>.tar.gz` |
 
 Son ejecutables autocontenidos: no hace falta instalar .NET.
 
 - **macOS**: descomprime y mueve `SexyIRC.app` a Aplicaciones. Los builds están firmados *ad hoc* (sin cuenta
   de desarrollador de Apple), así que la primera vez Gatekeeper lo frena: **clic derecho → Abrir → Abrir**.
   En macOS 15 o posterior, si no aparece la opción, ábrelo una vez y después ve a *Ajustes del Sistema →
-  Privacidad y seguridad → Abrir igualmente*. El bouncer local ya viene dentro de la app. La primera vez que se
-  conecta a un bouncer o servidor de tu red local, macOS pide acceso a la *Red local*: permítelo (o después en
+  Privacidad y seguridad → Abrir igualmente*. La primera vez que se
+  conecta a un servidor de tu red local, macOS pide acceso a la *Red local*: permítelo (o después en
   *Ajustes del Sistema → Privacidad y seguridad → Red local*); si no, esas conexiones fallan.
-- **Linux**: `tar xzf sexyirc-linux-x64.tar.gz` y ejecuta `sexyirc-linux-x64/sexyirc` (el `sexyirc-bouncer`
-  de al lado es el del modo local).
+- **Linux**: `tar xzf sexyirc-linux-x64.tar.gz` y ejecuta `sexyirc-linux-x64/sexyirc`.
 - **Windows**: descomprime y ejecuta `sexyirc.exe`. Como no está firmado, SmartScreen puede pedir
   *Más información → Ejecutar de todas formas*.
 
@@ -132,19 +108,18 @@ Hace falta el SDK de .NET 10.
 ```bash
 dotnet build SexyIRC.slnx                      # todo
 dotnet run --project src/SexyIRC.App           # la app
-dotnet test                                    # las pruebas (la de homelab en vivo se salta sin credenciales)
+dotnet test                                    # las pruebas
 dotnet run --project tools/SexyIRC.HeadlessTest  # la ventana armada sin pantalla, con chequeos
 
 tools/publish.sh        # binarios autocontenidos y archivos de release en binario/
-tools/readme-assets.sh  # regenera las capturas, GIFs, banner y diagrama de docs/assets/
+tools/readme-assets.sh  # regenera las capturas, GIFs y banner de docs/assets/
 tools/app-icon.sh       # regenera el ícono de la app desde docs/assets/logo.png
 ```
 
 ```
 SexyIRC.slnx
-├── src/SexyIRC.Core       motor IRC sin UI: conexión TLS, parser IRCv3, SASL, estado de canales; config del bouncer
+├── src/SexyIRC.Core       motor IRC sin UI: conexión TLS, parser IRCv3, SASL, estado de canales
 ├── src/SexyIRC.App        la app Avalonia (sexyirc)
-├── src/SexyIRC.Bouncer    sexyirc-bouncer: upstream, clientes, historial en disco, replay
 ├── tests/SexyIRC.Tests    pruebas xUnit
 └── tools/                 publish.sh, readme-assets.sh, app-icon.sh, HeadlessTest, SmokeTest, ArtMaker (íconos), GifMaker
 ```
@@ -224,7 +199,7 @@ Los scripts son archivos `.js` en la carpeta `scripts/`, junto a `networks.json`
 
 La contraseña del proxy SOCKS5 se guarda en `networks.json` (modo 600) igual que las demás contraseñas. Los listeners DCC usan un puerto aleatorio y no comprueban la IP remota (los hosts con cloak), así que tras NAT conviene que SexyIRC sea quien conecta: al enviar usa primero el modo pasivo (escucha la otra parte) y para recibir pide una oferta activa; si no, reenvía el puerto a mano y fija `/dcc ip`.
 
-Con un bouncer de terceros que reenvía el historial sin lotes `chathistory`, las ofertas DCC antiguas del historial parecen nuevas: igualmente hay que pulsar `[aceptar]` y caducan a los 5 minutos.
+En un servidor que reenvía el historial sin lotes `chathistory` (p. ej. el playback de ZNC), las ofertas DCC antiguas del historial parecen nuevas: igualmente hay que pulsar `[aceptar]` y caducan a los 5 minutos.
 
 Los cambios de modo, expulsiones, bans, invitaciones y peticiones CTCP salen como líneas de evento, y la cabecera del canal muestra los modos (o `(fuera del canal)` si no estás dentro).
 

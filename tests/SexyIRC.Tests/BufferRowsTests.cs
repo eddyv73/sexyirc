@@ -167,8 +167,8 @@ public class BufferRowsTests
     public void HistoryInfo_UpdatesTexts()
     {
         info.Update(3, T0);
-        Assert.Equal("3 líneas del bouncer desde 00:41", info.Detail);
-        Assert.Equal("── 3 líneas del bouncer · ", info.Collapsed);
+        Assert.Equal("3 líneas de historial desde 00:41", info.Detail);
+        Assert.Equal("── 3 líneas de historial · ", info.Collapsed);
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public class BufferRowsTests
     }
 
     [Fact]
-    public void Build_LocalLogThenBouncerHistory_BothSeparators()
+    public void Build_LocalLogThenServerHistory_BothSeparators()
     {
         var log = L("vieja") with { FromLog = true };
         var hist = L("repuesta") with { IsHistory = true };

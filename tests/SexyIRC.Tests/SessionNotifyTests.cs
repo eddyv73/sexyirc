@@ -113,7 +113,7 @@ public class SessionNotifyTests
     public async Task ForeignIson_WithNothingPending_IsIgnored()
     {
         var h = await SessionHarness.ConnectedAsync();
-        h.Receive(":srv 303 nova :bob");                                  // otro cliente del bouncer preguntó
+        h.Receive(":srv 303 nova :bob");                                  // otro cliente de la misma conexión (p. ej. ZNC) preguntó
         Assert.DoesNotContain(h.Session.ServerBuffer.Lines, l => l.Text.Contains("bob", StringComparison.Ordinal));
     }
 }

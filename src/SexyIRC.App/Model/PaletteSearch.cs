@@ -10,7 +10,7 @@ public sealed record PaletteItem(PaletteKind Kind, string Label, string Detail, 
 
 /// <param name="ImportHalloy">Imports Halloy's servers; null hides the command (no Halloy config).</param>
 public sealed record PaletteActions(Action<Buffer> Open, Action<NetworkSession> ToggleConnect, Action AddNetwork,
-    Action<NetworkSession> EditNetwork, Action StopLocalBouncer, Action<string> SetAccent, Action<string> InsertCommand,
+    Action<NetworkSession> EditNetwork, Action<string> SetAccent, Action<string> InsertCommand,
     Action? ImportHalloy = null, bool LogOn = true, Action? ToggleLog = null, Action? OpenLogFolder = null,
     bool SoundOn = true, Action? ToggleSound = null,
     bool MircColorsOn = true, Action? ToggleMircColors = null,
@@ -32,11 +32,9 @@ public static class PaletteSearch
     /// </summary>
     public static bool OffersDisconnect(NetworkSession s) => s.OffersDisconnect;
 
-    /// <param name="localBouncerSupported">Overrides <see cref="LocalBouncerManager.IsSupported"/> (tests).</param>
-    public static IReadOnlyList<PaletteItem> Search(SessionManager s, string query, PaletteActions actions,
-        bool? localBouncerSupported = null)
+    public static IReadOnlyList<PaletteItem> Search(SessionManager s, string query, PaletteActions actions)
     {
-        var items = Build(s, actions, localBouncerSupported ?? LocalBouncerManager.IsSupported);
+        var items = Build(s, actions);
         query = query.Trim();
         if (query.Length == 0) return items;
 
@@ -50,7 +48,7 @@ public static class PaletteSearch
             .ToList();
     }
 
-    private static List<PaletteItem> Build(SessionManager s, PaletteActions a, bool bouncer)
+    private static List<PaletteItem> Build(SessionManager s, PaletteActions a)
     {
         var activeSession = s.Active is { } active
             ? s.Sessions.FirstOrDefault(x => ReferenceEquals(x.ServerBuffer, active) || x.Buffers.Contains(active))
@@ -96,8 +94,6 @@ public static class PaletteSearch
         items.Add(new PaletteItem(PaletteKind.Command, "agregar red", "", UiText.Mod("N"), a.AddNetwork));
         foreach (var session in s.Sessions)
             items.Add(Command($"editar red {session.Entry.Name}", "", () => a.EditNetwork(session)));
-        if (bouncer)
-            items.Add(Command("detener bouncer local", "", a.StopLocalBouncer));
         if (a.ImportHalloy is { } importHalloy)
             items.Add(Command("importar redes de Halloy", "", importHalloy));
         if (a.ToggleSound is { } toggleSound)

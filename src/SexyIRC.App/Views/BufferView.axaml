@@ -67,7 +67,7 @@
                     <v:BufferLineView/>
                 </DataTemplate>
 
-                <!-- ── mientras no estabas  3 líneas del bouncer desde 00:41 ──────── [marcar leído] -->
+                <!-- ── mientras no estabas  3 líneas de historial desde 00:41 ──────── [marcar leído] -->
                 <DataTemplate DataType="p:HistoryHeaderRow">
                     <Grid ColumnDefinitions="Auto,10,Auto,10,Auto,10,*,10,Auto" Margin="18,4,18,8">
                         <Grid.Styles>
@@ -87,7 +87,7 @@
                     </Grid>
                 </DataTemplate>
 
-                <!-- ── 3 líneas del bouncer · [mostrar] -->
+                <!-- ── 3 líneas de historial · [mostrar] -->
                 <DataTemplate DataType="p:HistoryCollapsedRow">
                     <StackPanel Orientation="Horizontal" Margin="18,4,18,8">
                         <TextBlock Text="{Binding Info.Collapsed}" FontSize="12" VerticalAlignment="Center"
