@@ -13,6 +13,7 @@
 #   APPSTORE_APP_IDENTITY        "Apple Distribution: <name> (<team>)" or "3rd Party Mac Developer Application: …"
 #   APPSTORE_INSTALLER_IDENTITY  "3rd Party Mac Developer Installer: <name> (<team>)" (Mac Installer Distribution)
 #   APPSTORE_PROFILE             path to the Mac App Store .provisionprofile for dev.sexyirc.app
+#   APPSTORE_VERSION             optional CFBundleShortVersionString for the store (default: the csproj Version)
 #   APPSTORE_BUILD_NUMBER        optional CFBundleVersion (must grow with every upload; default: the csproj Version)
 #   APPSTORE_MIN_MACOS           optional LSMinimumSystemVersion (default 13.0; arm64-only needs 13.0 or later)
 #   APPSTORE_API_KEY, APPSTORE_API_ISSUER   App Store Connect API key id and issuer id (for --validate/--upload;
@@ -48,7 +49,7 @@ if [[ "$MODE" == "dev" && -n "$ACTION" ]]; then echo "--validate/--upload need t
 die() { echo "error: $*" >&2; exit 1; }
 for tool in codesign iconutil sips plutil xattr; do command -v "$tool" >/dev/null || die "$tool not found (macOS only)"; done
 
-VERSION="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$APP_PROJECT" | head -1)"
+VERSION="${APPSTORE_VERSION:-$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$APP_PROJECT" | head -1)}"
 [[ -n "$VERSION" ]] || die "no <Version> in $APP_PROJECT"
 BUILD_NUMBER="${APPSTORE_BUILD_NUMBER:-$VERSION}"
 MIN_MACOS="${APPSTORE_MIN_MACOS:-13.0}"
