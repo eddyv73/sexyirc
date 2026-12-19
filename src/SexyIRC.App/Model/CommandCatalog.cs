@@ -39,6 +39,7 @@ public static class CommandCatalog
         new("back", "/back", "dejar de estar ausente"),
         new("ignore", "/ignore [nick|máscara]", "ignorar; sin nada, lista", false),
         new("unignore", "/unignore nick|máscara", "dejar de ignorar", false),
+        new("report", "/report [nick] [motivo]", "reportar abuso por correo al soporte de SexyIRC", false),
         new("notify", "/notify add|del|list nick", "avisar cuando un nick se conecta", false),
         new("highlight", "/highlight add|del|list palabra", "palabras que cuentan como mención", false),
         new("clear", "/clear", "vaciar el buffer en pantalla", false),
@@ -68,7 +69,7 @@ public static class CommandCatalog
         ("canal", ["join", "part", "cycle", "topic", "names", "list", "close", "clear"]),
         ("operador", ["mode", "op", "deop", "voice", "devoice", "kick", "ban", "unban", "kickban", "banlist", "invite"]),
         ("red", ["nick", "whois", "reconnect", "server", "connect", "quit", "raw"]),
-        ("otros", ["ignore", "unignore", "notify", "highlight", "dcc", "script", "help"]),
+        ("otros", ["ignore", "unignore", "report", "notify", "highlight", "dcc", "script", "help"]),
     ];
 
     /// <summary>What /help writes: <see cref="FirstSteps"/>, then one line per group; the last one says how to see one command.</summary>

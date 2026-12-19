@@ -101,7 +101,8 @@ public class CommandProcessorTests
         var dev = Chan(s, "#dev");
         p.Execute(dev, "/help");
         Assert.Equal(LineKind.System, dev.Lines.Last().Kind);
-        Assert.StartsWith("otros:", dev.Lines.Last().Text);
+        Assert.StartsWith("otros:", dev.Lines[^2].Text);
+        Assert.Equal(UiText.SupportLine, dev.Lines.Last().Text);
         Assert.Contains(dev.Lines, l => l.Text == CommandCatalog.FirstSteps);
     }
 

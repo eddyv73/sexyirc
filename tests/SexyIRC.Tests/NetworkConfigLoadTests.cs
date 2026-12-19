@@ -340,4 +340,60 @@ public class NetworkConfigLoadTests : IDisposable
         Assert.Equal(["*!*@h"], cfg.Networks[0].Ignores);
         Assert.False(HighlightWords.Matches(cfg.Highlights, "hola bob"));
     }
+
+    [Fact]
+    public void AcceptedTerms_RoundTrips_AndOldConfigsAskOnce()
+    {
+        var cfg = new NetworkConfig { Nick = "nova", AcceptedTerms = true };
+        cfg.Networks.Add(new NetworkEntry { Name = "homelab", Host = "irc.homelab.example" });
+        cfg.Save(NewPath);
+        Assert.True(NetworkConfig.Load(NewPath).AcceptedTerms);
+
+        File.WriteAllText(NewPath, "{\"Nick\":\"nova\",\"Networks\":[{\"Name\":\"homelab\",\"Host\":\"h.example\"}]}");
+        Assert.False(NetworkConfig.Load(NewPath).AcceptedTerms);
+        Assert.False(NetworkConfig.Defaults().AcceptedTerms);
+    }
+
+    [Fact]
+    public void Defaults_UseTheMeasuredPresets()
+    {
+        var nets = NetworkConfig.Defaults().Networks;
+        Assert.Equal(["Libera.Chat", "OFTC", "EFNet", "Undernet"], nets.Select(n => n.Name));
+        var efnet = nets.Single(n => n.Name == "EFNet");
+        Assert.Equal(("irc.efnet.org", 6697, true, true), (efnet.Host, efnet.Port, efnet.UseTls, efnet.AllowInvalidCertificate));
+        var undernet = nets.Single(n => n.Name == "Undernet");
+        Assert.Equal(("irc.undernet.org", 6667, false, false), (undernet.Host, undernet.Port, undernet.UseTls, undernet.AllowInvalidCertificate));
+        var libera = nets.Single(n => n.Name == "Libera.Chat");
+        Assert.Equal(("irc.libera.chat", 6697, true, false), (libera.Host, libera.Port, libera.UseTls, libera.AllowInvalidCertificate));
+    }
+
+    [Fact]
+    public void Load_FixesTheOldBrokenDefaults_AndLeavesEditedEntriesAlone()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(NewPath)!);
+        File.WriteAllText(NewPath, """
+            {
+              "Nick": "nova",
+              "Networks": [
+                { "Name": "EFNet", "Host": "irc.efnet.org", "Port": 6697, "UseTls": true, "AllowInvalidCertificate": false, "AutoConnect": true },
+                { "Name": "Undernet", "Host": "irc.undernet.org", "Port": 6697, "UseTls": true, "Autojoin": "#ayuda" },
+                { "Name": "Mi EFnet", "Host": "irc.efnet.org", "Port": 6697, "UseTls": true },
+                { "Name": "Undernet", "Host": "irc.undernet.org", "Port": 7000, "UseTls": true }
+              ]
+            }
+            """);
+
+        var nets = NetworkConfig.Load(NewPath).Networks;
+
+        Assert.Equal(("irc.efnet.org", 6697, true, true, true), (nets[0].Host, nets[0].Port, nets[0].UseTls, nets[0].AllowInvalidCertificate, nets[0].AutoConnect));
+        Assert.Equal(("irc.undernet.org", 6667, false, "#ayuda"), (nets[1].Host, nets[1].Port, nets[1].UseTls, nets[1].Autojoin));
+        Assert.False(nets[2].AllowInvalidCertificate);                    // another name: the user's own entry
+        Assert.Equal((7000, true), (nets[3].Port, nets[3].UseTls));       // another port: edited by the user
+
+        // The fix is in memory and goes out with the next save.
+        var cfg = NetworkConfig.Load(NewPath);
+        cfg.Save(NewPath);
+        Assert.Equal(6667, NetworkConfig.Load(NewPath).Networks[1].Port);
+        Assert.Contains("\"Port\": 6667", File.ReadAllText(NewPath));
+    }
 }

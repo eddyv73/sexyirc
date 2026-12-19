@@ -434,8 +434,9 @@ public class SessionScriptTests : IAsyncLifetime
         var lobby = h.Buffer("#lobby");
         p.Execute(lobby, "/help");
         var t = h.Texts(lobby);
-        Assert.Equal(CommandCatalog.HelpLines()[^1], t[^2]);
-        Assert.Equal("comandos de scripts: /saluda, /x", t[^1]);
+        Assert.Equal(CommandCatalog.HelpLines()[^1], t[^3]);
+        Assert.Equal("comandos de scripts: /saluda, /x", t[^2]);
+        Assert.Equal(SexyIRC.App.Presentation.UiText.SupportLine, t[^1]);
         p.Execute(lobby, "/help saluda");
         Assert.Equal("/saluda — comando de hola.js", h.Texts(lobby)[^1]);
         p.Execute(lobby, "/help /x");
@@ -449,8 +450,8 @@ public class SessionScriptTests : IAsyncLifetime
         var lobby = h.Buffer("#lobby");
         int before = lobby.Lines.Count;
         p.Execute(lobby, "/help");
-        Assert.Equal(before + CommandCatalog.HelpLines().Count, lobby.Lines.Count);
-        Assert.Equal(CommandCatalog.HelpLines()[^1], h.Texts(lobby)[^1]);
+        Assert.Equal(before + CommandCatalog.HelpLines().Count + 1, lobby.Lines.Count);     // + the support line
+        Assert.Equal(CommandCatalog.HelpLines()[^1], h.Texts(lobby)[^2]);
     }
 
     [Fact]

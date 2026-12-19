@@ -32,6 +32,12 @@ public sealed partial class CommandProcessor
     /// <summary>Asked before /connect without -nick uses the shared nick (true: go ahead). The window shows the nick prompt.</summary>
     public Func<Task<bool>> EnsureSharedNick { get; set; } = () => Task.FromResult(true);
 
+    /// <summary>
+    /// Opens a <c>mailto:</c> link in the user's mail app (/report); true when it opened. The window passes its link
+    /// launcher; by default nothing opens.
+    /// </summary>
+    public Func<Uri, bool> OpenMail { get; set; } = _ => false;
+
     public CommandProcessor(SessionManager sessions, PasteQueue? paste = null)
     {
         _sessions = sessions;
@@ -349,6 +355,9 @@ public sealed partial class CommandProcessor
             case "script":
                 ScriptCommand(active, info, rest);
                 break;
+            case "report":
+                Report(active, rest);
+                break;
             case "unignore":
                 if (rest.Length == 0) Usage(active, info);
                 else
@@ -541,6 +550,22 @@ public sealed partial class CommandProcessor
 
     private static void Usage(Buffer b, CommandInfo info) => Say(b, $"Uso: {info.Usage}");
 
+    /// <summary>
+    /// "/report [nick] [motivo]": opens an abuse report addressed to <see cref="AppInfo.SupportEmail"/> in the user's mail
+    /// app, with the nick's last lines in <paramref name="active"/>. Never ignores by itself: it says how.
+    /// </summary>
+    private void Report(Buffer active, string rest)
+    {
+        var parts = rest.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string? nick = parts.Length > 0 ? parts[0] : null;
+        string reason = parts.Length > 1 ? parts[1] : "";
+        var mail = new Uri(AbuseReport.MailTo(active.Network, active.Name, nick, reason, active.Lines));
+        if (!OpenMail(mail))
+            Say(active, $"no se pudo abrir tu correo · escribe a {AppInfo.SupportEmail}");
+        else
+            Say(active, nick is null ? "reporte preparado en tu correo" : $"reporte preparado en tu correo · para bloquear: /ignore {nick}");
+    }
+
     private void Help(Buffer b, string rest)
     {
         var name = rest.Split(' ')[0].TrimStart('/');
@@ -549,6 +574,7 @@ public sealed partial class CommandProcessor
         {
             foreach (var line in CommandCatalog.HelpLines()) Say(b, line);
             if (scripts?.Commands is { Count: > 0 } verbs) Say(b, $"comandos de scripts: {string.Join(", ", verbs.Select(v => "/" + v))}");
+            Say(b, UiText.SupportLine);
         }
         else if (CommandCatalog.Find(name) is { } c) Say(b, $"{c.Usage} — {c.Help}");
         else if (scripts?.CommandOwner(name.ToLowerInvariant()) is { } file) Say(b, $"/{name.ToLowerInvariant()} — comando de {file}");

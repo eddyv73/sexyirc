@@ -174,6 +174,12 @@ public sealed class NetworkConfig
     /// <summary>The user accepted once that DCC shows their IP to the other person.</summary>
     public bool DccIpConfirmed { get; set; }
 
+    /// <summary>
+    /// The user accepted the moderation notice of the first start (IRC networks are not moderated by SexyIRC, how to
+    /// ignore and report). Old configs without it load as false, so the notice is shown once.
+    /// </summary>
+    public bool AcceptedTerms { get; set; }
+
     [JsonIgnore]
     public static string ConfigPath
     {
@@ -289,6 +295,7 @@ public sealed class NetworkConfig
                 n.Ignores.RemoveAll(string.IsNullOrWhiteSpace);
                 n.Notify ??= [];
                 n.Notify.RemoveAll(nick => nick is null || !NotifyTracker.IsValidNick(nick));
+                FixBrokenDefault(n);
             }
             cfg = read;
             return ReadResult.Ok;
@@ -336,14 +343,46 @@ public sealed class NetworkConfig
         }
     }
 
+    /// <summary>
+    /// The networks of a first start, with the measured settings of <see cref="NetworkPresets"/>: EFnet's TLS certificate
+    /// is self-signed (not verified, still encrypted) and Undernet has no TLS (plain 6667).
+    /// </summary>
     public static NetworkConfig Defaults() => new()
     {
         Networks =
         {
-            new NetworkEntry { Name = "Libera.Chat", Host = "irc.libera.chat", Port = 6697, UseTls = true },
-            new NetworkEntry { Name = "OFTC",         Host = "irc.oftc.net",   Port = 6697, UseTls = true },
-            new NetworkEntry { Name = "EFNet",        Host = "irc.efnet.org",  Port = 6697, UseTls = true },
-            new NetworkEntry { Name = "Undernet",     Host = "irc.undernet.org", Port = 6697, UseTls = true },
+            FromPreset("Libera.Chat", "Libera.Chat"),
+            FromPreset("OFTC", "OFTC"),
+            FromPreset("EFNet", "EFnet"),
+            FromPreset("Undernet", "Undernet"),
         },
     };
+
+    private static NetworkEntry FromPreset(string name, string preset)
+    {
+        var p = NetworkPresets.All.First(x => x.Name == preset);
+        return new NetworkEntry { Name = name, Host = p.Host, Port = p.Port, UseTls = p.Tls, AllowInvalidCertificate = p.AllowInvalidCertificate };
+    }
+
+    /// <summary>
+    /// Earlier versions shipped EFNet on TLS with its self-signed certificate verified, and Undernet on TLS 6697 (it has
+    /// none): an entry still exactly like one of those defaults never connected, so it gets the working settings. Any
+    /// other entry (edited by the user) is left alone. True when it changed <paramref name="n"/>.
+    /// </summary>
+    internal static bool FixBrokenDefault(NetworkEntry n)
+    {
+        if (n.Name == "EFNet" && n.Host == "irc.efnet.org" && n.Port == 6697 && n.UseTls && !n.AllowInvalidCertificate)
+        {
+            n.AllowInvalidCertificate = true;
+            return true;
+        }
+        if (n.Name == "Undernet" && n.Host == "irc.undernet.org" && n.Port == 6697 && n.UseTls)
+        {
+            n.Port = 6667;
+            n.UseTls = false;
+            n.AllowInvalidCertificate = false;
+            return true;
+        }
+        return false;
+    }
 }

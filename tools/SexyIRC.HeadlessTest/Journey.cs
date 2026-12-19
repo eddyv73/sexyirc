@@ -32,9 +32,17 @@ internal static class Journey
         var config = NetworkConfig.Defaults();
         var sessions = new SessionManager(config, o => new IrcClient(o), a => Dispatcher.UIThread.Post(a),
             save: _ => { }, log: null);
-        var window = new MainWindow(sessions, config, save: _ => { });
+        var window = new MainWindow(sessions, config, save: _ => { }, askTerms: true);
+        SexyIRC.App.Views.TermsDialog? terms = null;
+        window.TermsDialogOpened += (_, d) => terms = d;
         window.Show();
+        Pump(() => terms is not null, 3000);
+        if (terms is null) throw new InvalidOperationException("journey: no moderation notice at first start");
+        Shot(terms, $"{++_step:00}-aviso-moderacion");
+        Note($"aviso '{terms.HeaderText.Text}': {terms.MessageText.Text!.ReplaceLineEndings(" ")}");
+        terms.AcceptButton.RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
         Pump();
+        if (!config.AcceptedTerms) throw new InvalidOperationException("journey: [acepto] did not save the notice");
         Step("primer-arranque", window, sessions,
             $"redes por defecto: {string.Join(", ", config.Networks.Select(n => $"{n.Name} (autoconnect={n.AutoConnect}, autojoin='{n.Autojoin}')"))}; nick por defecto '{config.Nick}'");
 

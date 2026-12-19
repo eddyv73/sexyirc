@@ -182,6 +182,7 @@ Typed in the prompt; `/help` lists them and `/help command` shows one. They are 
 | `/back` | stop being away |
 | `/ignore [nick\|máscara]` | ignore; with no argument, list |
 | `/unignore nick\|máscara` | stop ignoring |
+| `/report [nick] [motivo]` | report abuse by email to SexyIRC support (opens your mail app with the nick's last lines) |
 | `/notify add\|del\|list nick` | tell me when a nick comes online |
 | `/highlight add\|del\|list palabra` | words that count as a mention |
 | `/clear` | clear the buffer on screen |

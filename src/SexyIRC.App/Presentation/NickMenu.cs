@@ -11,7 +11,7 @@ public sealed record NickMenuEntry(string? Header, string? Command = null, bool 
     public static readonly NickMenuEntry Separator = new((string?)null);
 }
 
-/// <summary>The nick menu (right click): privado, whois, copiar, the operator submenu (only usable as op), CTCP and ignorar.</summary>
+/// <summary>The nick menu (right click): privado, whois, copiar, the operator submenu (only usable as op), CTCP, ignorar and reportar abuso.</summary>
 public static class NickMenu
 {
     /// <param name="row">The nick right-clicked.</param>
@@ -47,6 +47,7 @@ public static class NickMenu
             ]),
             NickMenuEntry.Separator,
             new("ignorar", $"/ignore {n}"),
+            new(UiText.ReportAbuse, $"/report {n}"),
         ];
     }
 }

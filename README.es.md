@@ -181,6 +181,7 @@ Se escriben en el prompt; `/help` los lista y `/help comando` muestra uno. Tambi
 | `/back` | dejar de estar ausente |
 | `/ignore [nick\|máscara]` | ignorar; sin nada, lista |
 | `/unignore nick\|máscara` | dejar de ignorar |
+| `/report [nick] [motivo]` | reportar abuso por correo al soporte de SexyIRC (abre tu correo con las últimas líneas del nick) |
 | `/notify add\|del\|list nick` | avisar cuando un nick se conecta |
 | `/highlight add\|del\|list palabra` | palabras que cuentan como mención |
 | `/clear` | vaciar el buffer en pantalla |

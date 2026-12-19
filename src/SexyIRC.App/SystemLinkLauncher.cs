@@ -13,7 +13,8 @@ public sealed class SystemLinkLauncher : ILinkLauncher
     {
         try
         {
-            if (LinkPolicy.ToUri(uri.OriginalString) is null) return false;
+            // Buffer links pass LinkPolicy; mailto: only comes from the app itself (abuse reports, support).
+            if (uri.Scheme != Uri.UriSchemeMailto && LinkPolicy.ToUri(uri.OriginalString) is null) return false;
             if (OperatingSystem.IsMacOS()) return Mac.MacWorkspace.OpenUrl(Argument(uri, windows: false));
             string program = OperatingSystem.IsWindows() ? "explorer.exe" : "xdg-open";
             var psi = new ProcessStartInfo(program) { UseShellExecute = false };

@@ -116,6 +116,7 @@ try
     LocalLogCheck();
     ComfortChecks(window, demo);
     NickPromptCheck(shot);
+    TermsAndReportCheck(shot);
 
     Console.WriteLine("OK");
 }
@@ -1394,6 +1395,101 @@ static void NickPromptCheck(string? shot)
     window.Close();
     Pump();
     Console.WriteLine("OK: connect hint; nick prompt validates, cancels and saves.");
+}
+
+// App Store guideline 1.2: the moderation notice of the first start ([acepto] saves it, [salir] closes the app, never
+// again once accepted), and reporting abuse from the nick menu opens a mailto (recorded, nothing opens).
+static void TermsAndReportCheck(string? shot)
+{
+    void Pump()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+    }
+    var demo = Demo.Build();
+    var launched = new List<Uri>();
+    int saves = 0;
+    var window = new MainWindow(demo.Sessions, demo.Config, save: _ => saves++, launcher: new RecordingLauncher(launched), askTerms: true);
+    TermsDialog? terms = null;
+    window.TermsDialogOpened += (_, d) => terms = d;
+    window.Show();
+    Pump();
+    Check(terms is { IsVisible: true }, "first start shows the moderation notice");
+    Check(terms!.HeaderText.Text == "antes de empezar" && terms.MessageText.Text == UiText.TermsText, "moderation notice texts");
+    Check(terms.MessageText.Text!.Contains("/report nick", StringComparison.Ordinal) && terms.MessageText.Text.Contains("24 h", StringComparison.Ordinal),
+        "the notice says how to report");
+    if (shot is not null)
+    {
+        Pump();
+        string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(shot))!, "terms.png");
+        (terms.CaptureRenderedFrame() ?? throw new InvalidOperationException("no frame rendered")).Save(path);
+        Console.WriteLine($"OK: frame saved to {path}");
+    }
+    terms.AcceptButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+    Pump();
+    Check(demo.Config.AcceptedTerms && saves > 0 && !terms.IsVisible, "[acepto] closes the notice and saves it");
+
+    // Nick menu → "reportar abuso…": a mailto with the nick, and how to block it (not ignored by itself).
+    var homelab = demo.Sessions.Sessions[0];
+    var lobby = homelab.Buffers.First(b => b.Name == "#lobby");
+    demo.Sessions.Active = lobby;
+    Pump();
+    var list = window.Nicks.NicksList;
+    var rows = ((IEnumerable<NickRow>)list.ItemsSource!).ToList();
+    int index = rows.FindIndex(r => !r.IsSelf);
+    var nick = rows[index].Nick;
+    list.ScrollIntoView(index);
+    Dispatcher.UIThread.RunJobs();
+    var item = list.ContainerFromIndex(index)!;
+    item.RaiseEvent(new Avalonia.Controls.ContextRequestedEventArgs { RoutedEvent = Avalonia.Controls.Control.ContextRequestedEvent, Source = item });
+    Dispatcher.UIThread.RunJobs();
+    var menu = window.Nicks.LastMenu!;
+    menu.Items.OfType<Avalonia.Controls.MenuItem>().First(i => i.Header as string == UiText.ReportAbuse)
+        .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.MenuItem.ClickEvent));
+    Pump();
+    menu.Close();
+    Check(launched.Count == 1 && launched[0].Scheme == "mailto" && launched[0].AbsoluteUri.StartsWith($"mailto:{AppInfo.SupportEmail}?", StringComparison.Ordinal),
+        "reportar abuso opens a mailto to support");
+    Check(Uri.UnescapeDataString(launched[0].AbsoluteUri).Contains($"nick reportado: {nick}", StringComparison.Ordinal), "the report names the nick");
+    Check(lobby.Lines[^1].Text == $"reporte preparado en tu correo · para bloquear: /ignore {nick}", $"report line ({lobby.Lines[^1].Text})");
+    Check(homelab.Ignores.Count == 0, "reporting does not ignore");
+    window.Close();
+    Pump();
+
+    // [salir]: the window closes, nothing connects, nothing is saved.
+    var config = NetworkConfig.Defaults();
+    config.Networks[0].AutoConnect = true;
+    var clients = new List<IrcClient>();
+    var sessions = new SessionManager(config, o => { var c = new IrcClient(o, _ => { }, TimeProvider.System); clients.Add(c); return c; },
+        a => a(), save: _ => { });
+    saves = 0;
+    var second = new MainWindow(sessions, config, save: _ => saves++, autoConnect: true, askTerms: true);
+    bool closed = false;
+    second.Closed += (_, _) => closed = true;
+    terms = null;
+    second.TermsDialogOpened += (_, d) => terms = d;
+    second.Show();
+    Pump();
+    Check(terms is { IsVisible: true } && clients.Count == 0, "nothing connects before the notice is accepted");
+    terms!.QuitButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+    for (int i = 0; i < 20 && !closed; i++) { Pump(); Thread.Sleep(10); }
+    Check(closed && clients.Count == 0 && saves == 0 && !config.AcceptedTerms, "[salir] closes the app without connecting");
+
+    // Accepted once: never asked again.
+    var accepted = Demo.Build();
+    accepted.Config.AcceptedTerms = true;
+    var third = new MainWindow(accepted.Sessions, accepted.Config, save: _ => { }, askTerms: true);
+    terms = null;
+    third.TermsDialogOpened += (_, d) => terms = d;
+    third.Show();
+    Pump();
+    Check(terms is null, "an accepted notice is not shown again");
+    third.Close();
+    Pump();
+    Console.WriteLine("OK: moderation notice (accept, quit, once); report abuse from the nick menu.");
 }
 
 static void Check(bool condition, string what)

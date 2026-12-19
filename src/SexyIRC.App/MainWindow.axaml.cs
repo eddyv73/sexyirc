@@ -40,7 +40,7 @@ public partial class MainWindow : Window
         : this(Build(config), config, autoConnect: true,
             // In the App Sandbox Halloy's folder cannot be read: the palette asks for its config.toml instead.
             halloyConfigPath: AppSandbox.IsActive ? null : HalloyImporter.DefaultConfigPath, launcher: new SystemLinkLauncher(),
-            pickHalloyConfig: AppSandbox.IsActive) { }
+            pickHalloyConfig: AppSandbox.IsActive, askTerms: true) { }
 
     // The real sessions, with the user's scripts already loaded: the public ctor connects when the window opens, and
     // the first connection's events must reach them (a chained ctor cannot run anything before that ctor's body).
@@ -70,8 +70,12 @@ public partial class MainWindow : Window
     /// The palette always offers the Halloy import and asks for the config.toml with a file picker (the App Sandbox
     /// build, where <paramref name="halloyConfigPath"/> is null because Halloy's folder is out of reach).
     /// </param>
+    /// <param name="askTerms">
+    /// Show the moderation notice (<see cref="Views.TermsDialog"/>) when the window opens, until the user accepts it
+    /// once (<see cref="NetworkConfig.AcceptedTerms"/>); nothing starts before. The real app passes true.
+    /// </param>
     public MainWindow(SessionManager sessions, NetworkConfig config, Action<NetworkConfig>? save = null, bool autoConnect = false,
-        string? halloyConfigPath = null, ILinkLauncher? launcher = null, bool pickHalloyConfig = false)
+        string? halloyConfigPath = null, ILinkLauncher? launcher = null, bool pickHalloyConfig = false, bool askTerms = false)
     {
         InitializeComponent();
         Sessions = sessions;
@@ -90,6 +94,7 @@ public partial class MainWindow : Window
             ConnectNetwork = ConnectNetworkAsync,
             EnsureSharedNick = () => EnsureNickAsync(null),
         };
+        commands.OpenMail = uri => _launcher.Open(uri);
         Tree.Attach(sessions);
         View.Attach(sessions);
         Prompt.Attach(sessions, commands);
@@ -197,6 +202,18 @@ public partial class MainWindow : Window
         Opened += (_, _) =>
         {
             Prompt.FocusInput();
+            // First start: the moderation notice comes before anything else (import, connections, nick prompt).
+            if (askTerms && !_config.AcceptedTerms)
+                _ = Guard("Aviso de moderación", async () =>
+                {
+                    if (await AskTermsAsync()) Start();
+                    else Close();
+                });
+            else Start();
+        };
+        void Start()
+        {
+            Prompt.FocusInput();
             // Halloy's servers, once (before connecting: imported networks never auto-connect).
             if (_halloyConfigPath is not null)
             {
@@ -207,7 +224,7 @@ public partial class MainWindow : Window
             sessions.ShowConnectHints();
             if (_autoConnect) _ = Guard("Conectar al iniciar", ConnectAtStartAsync);
             if (_config.ShowNetworkListOnStart) Dispatcher.UIThread.Post(OpenNetworkList);
-        };
+        }
         // The first close is held until every network got its QUIT (at most QuitOnCloseTimeout), then repeated.
         bool quitSent = false;
         Closing += async (_, e) =>
@@ -561,6 +578,37 @@ public partial class MainWindow : Window
         Sessions.Active = s.ServerBuffer;
         if (!await EnsureNickAsync([s])) return;
         await Sessions.ConnectAsync(s);
+    }
+
+    // ---- moderation notice ----------------------------------------------------
+
+    /// <summary>Raised when the moderation notice opens (the checks answer it).</summary>
+    public event EventHandler<Views.TermsDialog>? TermsDialogOpened;
+
+    /// <summary>Shows the moderation notice; true (and saved) when the user accepts it.</summary>
+    private async Task<bool> AskTermsAsync()
+    {
+        var dialog = new Views.TermsDialog();
+        var shown = dialog.ShowDialog<bool>(this);
+        TermsDialogOpened?.Invoke(this, dialog);
+        if (!await shown) return false;
+        _config.AcceptedTerms = true;
+        _save(_config);
+        return true;
+    }
+
+    /// <summary>Prepares an abuse report with no nick (menu Ayuda): as /report in the active buffer, else a bare mail.</summary>
+    private void ReportAbuse(CommandProcessor commands)
+    {
+        if (Sessions.Active is not null) RunCommand(commands, "/report");
+        else _launcher.Open(new Uri(AbuseReport.MailTo("", "", null, null, [])));
+    }
+
+    /// <summary>"soporte / contacto": a mail to the support address; says so in the buffer when no mail app opened.</summary>
+    private void OpenSupport()
+    {
+        if (!_launcher.Open(AppInfo.SupportMailTo) && Sessions.Active is { } b)
+            Say(b, $"no se pudo abrir tu correo · escribe a {AppInfo.SupportEmail} o {AppInfo.SupportUrl}");
     }
 
     // ---- nick prompt ----------------------------------------------------------

@@ -56,6 +56,9 @@ public partial class MainWindow
 
         var help = new NativeMenu();
         help.Items.Add(Item("Comandos (/help)", () => RunCommand(commands, "/help")));
+        help.Items.Add(new NativeMenuItemSeparator());
+        help.Items.Add(Item(UiText.ReportAbuse, () => ReportAbuse(commands)));
+        help.Items.Add(Item("soporte / contacto", OpenSupport));
 
         var bar = new NativeMenu();
         bar.Items.Add(new NativeMenuItem("Red") { Menu = network });

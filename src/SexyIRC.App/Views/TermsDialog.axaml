@@ -1,0 +1,36 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SexyIRC.App.Views.TermsDialog"
+        Icon="avares://sexyirc/Assets/sexyirc.png"
+        Title="SexyIRC — aviso"
+        Width="480" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource MenuBgBrush}">
+    <!-- › antes de empezar / notice / [salir] [acepto] -->
+    <Border BorderBrush="{DynamicResource MenuBorderBrush}" BorderThickness="1">
+        <DockPanel>
+            <Border DockPanel.Dock="Top" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="Auto,10,*">
+                    <TextBlock Grid.Column="0" Text="›" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" x:Name="HeaderText" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextStrongBrush}" FontWeight="Medium"/>
+                </Grid>
+            </Border>
+
+            <Border DockPanel.Dock="Bottom" Padding="18,12"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                    <Button x:Name="QuitButton" Classes="tbtn" Content="[salir]"/>
+                    <Button x:Name="AcceptButton" Classes="tbtn" IsDefault="True">
+                        <TextBlock Text="[acepto]" Foreground="{DynamicResource AccentBrush}"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="MessageText" Margin="18,16" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextSoftBrush}"/>
+        </DockPanel>
+    </Border>
+</Window>

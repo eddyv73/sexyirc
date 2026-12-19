@@ -131,6 +131,23 @@ public static class UiText
     /// <summary>Line offered once the server accepts a /nick: saves it as the user's nick.</summary>
     public static string SaveNickOffer(string nick) => $"ahora eres {nick} · [guardar como mi nick]";
 
+    /// <summary>Last line of /help: where support and abuse reports go.</summary>
+    public const string SupportLine =
+        "soporte: " + AppInfo.SupportEmail + " · " + AppInfo.SupportUrl + " · reportar abuso: /report nick [motivo]";
+
+    /// <summary>The nick menu and Ayuda menu item that prepares an abuse report.</summary>
+    public const string ReportAbuse = "reportar abuso…";
+
+    public const string TermsTitle = "antes de empezar";
+
+    /// <summary>The moderation notice of the first start (accepted once).</summary>
+    public const string TermsText =
+        "SexyIRC es un cliente: las redes y canales IRC son independientes y SexyIRC no los modera, así que puedes " +
+        "encontrar contenido ofensivo.\n\n" +
+        "No se tolera el contenido abusivo. Usa /ignore nick para bloquear a alguien y /report nick (o el menú " +
+        "del nick) para reportar abuso; los reportes se revisan en 24 h.\n\n" +
+        "soporte: " + AppInfo.SupportEmail;
+
     public const string NickPromptTitle = "elige tu nick";
 
     public const string NickPromptHint = "así te verán en todas las redes;\npuedes cambiarlo luego en ⋯ → editar";
