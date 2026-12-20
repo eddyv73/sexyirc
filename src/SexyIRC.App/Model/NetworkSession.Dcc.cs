@@ -291,6 +291,11 @@ public sealed partial class NetworkSession
         IPAddress? announce = null;
         if (t.Passive)
         {
+            if (!_dcc.CanListen)
+            {
+                DccLine(t, NoListenText(t.Nick));
+                return;
+            }
             // Only a passive offer makes us announce an address (we listen, they connect).
             announce = Announce(client);
             if (announce is null)
@@ -549,6 +554,14 @@ public sealed partial class NetworkSession
             DccFailed(t, e.Message);
             return;
         }
+        if (!_dcc.CanListen)
+        {
+            QueryOf(t).Add(new BufferLine(_time.GetUtcNow(), LineKind.System, "", t.Kind == DccKind.Chat
+                    ? $"dcc: chat directo pedido a {t.Nick} · [cancelar]"
+                    : $"dcc: ofreciendo {t.FileName} ({DccText.Size(t.Size)}) a {t.Nick} · [cancelar]",
+                IsSelf: false, IsHistory: false, IsMention: false, Action: LineAction.DccCancel, ActionId: t.Id));
+            return;
+        }
         ActionLine(QueryOf(t), t.Kind == DccKind.Chat
                 ? $"dcc: chat directo pedido a {t.Nick} · [usar dcc activo] [cancelar]"
                 : $"dcc: ofreciendo {t.FileName} ({DccText.Size(t.Size)}) a {t.Nick} · [usar dcc activo] [cancelar]",
@@ -559,6 +572,11 @@ public sealed partial class NetworkSession
     private void GoActive(DccTransfer t)
     {
         if (_client is not { } client) return;
+        if (!_dcc.CanListen)
+        {
+            DccLine(t, NoListenText(t.Nick));
+            return;
+        }
         if (Announce(client) is not { } ip)
         {
             DccLine(t, "dcc: no sé qué ip anunciar · usa /dcc ip dirección");
@@ -649,6 +667,11 @@ public sealed partial class NetworkSession
         {
             t.State = DccState.Connecting;
             Run(t, DccStreams.ConnectAsync(t.Peer!, _time, _dcc.ConnectTimeout, t.Cancel.Token));
+            return;
+        }
+        if (!_dcc.CanListen)
+        {
+            DccLine(t, NoListenText(t.Nick));
             return;
         }
         if (Announce(client) is not { } ip)
@@ -887,6 +910,10 @@ public sealed partial class NetworkSession
     private void Notice(Buffer b, string text) =>
         b.Add(new BufferLine(_time.GetUtcNow(), LineKind.System, "", IrcFormatting.StripCodes(text), IsSelf: false, IsHistory: false,
             IsMention: false, NoLinks: true));
+
+    // The Mac App Store build cannot open a listening port (no incoming-connection entitlement).
+    private static string NoListenText(string nick) =>
+        $"dcc: esta versión no puede abrir puertos para dcc pasivo · pide a {nick} que lo envíe en modo normal (activo)";
 
     // A system line whose last two "[…]" run a1 and a2 on transfer id; only the app makes these.
     private void ActionLine(Buffer b, string text, LineAction a1, LineAction a2, int id) =>

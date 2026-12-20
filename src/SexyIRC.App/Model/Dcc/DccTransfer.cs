@@ -65,7 +65,14 @@ public sealed record DccOptions
     public static string DefaultDownloadFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "SexyIRC");
 
-    public static DccOptions Default => new() { DownloadFolder = DefaultDownloadFolder };
+    public static DccOptions Default => new() { DownloadFolder = DefaultDownloadFolder, CanListen = !AppSandbox.IsActive };
+
+    /// <summary>
+    /// Whether DCC may open a listening port (active send, passive receive, passive chat). False in the Mac App Store
+    /// build, which has no incoming-connection entitlement: sending still works passively (the other side listens and
+    /// we connect), and receiving works when the other side listens.
+    /// </summary>
+    public bool CanListen { get; init; } = true;
 
     public TimeSpan ListenTimeout { get; init; } = TimeSpan.FromSeconds(120);
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(30);
